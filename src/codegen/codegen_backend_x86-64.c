@@ -2347,6 +2347,10 @@ build_link_set_lookup(codeblock_t *block, int32_t *key_miss[2], void *key_done, 
             rx_rm(block, 0, 1, 0x89, slot_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
     }
     rx_rr(block, 0, 1, 0x89, REG_RBX, REG_RAX); /*MOV RAX, RBX*/
+#        ifdef CODEGEN_PROFILE
+    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_swaps);
+    rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
+#        endif
     rx_patch(rx_jmp(block), key_done);
 
     /*R9 = the target's record in codegen_link_targets*/
@@ -2426,6 +2430,10 @@ build_link_routine(codeblock_t *block, int is_short)
     /*Start in a fresh chunk, so the hit path has no chunk-linking jumps*/
     codegen_alloc(block, BLOCK_MAX - JMP_LEN_BYTES);
     codegen_link_rout[is_short] = rx_here();
+#        ifdef CODEGEN_PROFILE
+    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_entries);
+    rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
+#        endif
 
     /*RBX = the exit's slot, whose exit_pc and exit_cs must match cpu_state.pc
       and the CS base and whose entry must be set; R15 = its entry;
@@ -2646,6 +2654,13 @@ build_link_routine(codeblock_t *block, int is_short)
         lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_halted);
         lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_fetch_device);
     }
+#        ifdef CODEGEN_PROFILE
+    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.blocks_executed);
+    rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
+    rx_rm(block, 0, 0, 0x0fb6, REG_R10, REG_RDI, offsetof(codeblock_t, ins));
+    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.guest_insns_executed);
+    rx_rm(block, 0, 1, 0x01, REG_R10, REG_R9, 0); /*ADD qword [R9], R10*/
+#        endif
     /*The block is about to run: the eviction sweep passes it over once,
       and a linked entry counts down runs_left as the dispatcher's does.
       Both are stored only when that changes them: used 1 and runs_left 0
@@ -2663,6 +2678,10 @@ build_link_routine(codeblock_t *block, int is_short)
     epilogue = (int32_t *) &block_write_data[block_pos - 4];
     rx_bytes(block, ret, 1);
     rx_patch(epilogue, rx_here());
+#        ifdef CODEGEN_PROFILE
+    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_misses);
+    rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
+#        endif
 #        ifdef _WIN64
     host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM6, REG_RSP, CODEGEN_XMM6_SAVE);
     host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM7, REG_RSP, CODEGEN_XMM7_SAVE);

@@ -14,6 +14,7 @@
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 #    include "codegen_link.h"
 #endif
+#include "codegen_profile.h"
 #include "x86.h"
 #include "x86_flags.h"
 #include "x86seg_common.h"
@@ -1043,6 +1044,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     for (c = 0; c < ir->wr_pos; c++)
         codegen_link_exits += ((ir->uops[c].type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (ir->uops[c].p == codegen_exit_rout);
 #endif
+#ifdef CODEGEN_PROFILE
+    codegen_profile_chunk_bytes  = 0;
+    codegen_profile_chunk_chains = 0;
+#endif
     codegen_backend_prologue(block);
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)
     memset(cold_mark, 0, ir->wr_pos + 1);
@@ -1261,6 +1266,15 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     }
 
     codegen_backend_epilogue(block);
+#ifdef CODEGEN_PROFILE
+    codegen_profile.blocks_compiled++;
+    codegen_profile.guest_insns_compiled += block->ins;
+    codegen_profile.chunk_chains += codegen_profile_chunk_chains;
+    if (codegen_profile_chunk_bytes >= BLOCK_START)
+        codegen_profile.host_bytes_emitted += (codegen_profile_chunk_bytes - BLOCK_START) + (uint64_t) block_pos;
+    else if (block_pos >= BLOCK_START)
+        codegen_profile.host_bytes_emitted += (uint64_t) (block_pos - BLOCK_START);
+#endif
     block_write_data = NULL;
 #if 0
     if (has_ea)

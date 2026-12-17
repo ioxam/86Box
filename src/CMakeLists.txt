@@ -97,6 +97,9 @@ endif()
 
 if(DYNAREC)
     add_compile_definitions(USE_DYNAREC)
+    if(CODEGEN_PROFILE)
+        add_compile_definitions(CODEGEN_PROFILE)
+    endif()
 endif()
 
 if(DISCORD)
