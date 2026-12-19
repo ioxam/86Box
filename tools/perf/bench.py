@@ -9,7 +9,7 @@ the host's cost for that guest work; the guest's iteration counter at
 0000:0600 must advance by the same amount in every build, or the guest work
 differed and the comparison is void.
 """
-import argparse, json, os, shutil, socket, statistics, subprocess, sys, tempfile, time
+import argparse, fcntl, json, os, shutil, socket, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The 86Box ROM set (https://github.com/86Box/roms): BENCH_ROMS, or roms/ here.
@@ -48,10 +48,27 @@ def headless_env():
     return env
 
 
+_vm_locks = {}
+
+
+def lock_vm(vm):
+    """One run at a time per VM folder: two would overwrite each other's
+    config, saved state and disk copy. Held until this process exits."""
+    if vm in _vm_locks:
+        return
+    f = open(os.path.join(vm, '.lock'), 'w')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(f'{vm} is in use by another benchmark run')
+    _vm_locks[vm] = f
+
+
 def reset_vm(vm):
     """Every run starts from the same machine state: the template config
     (86Box rewrites 86box.cfg on exit) and no saved CMOS, RTC or flash
     (nvr/), which 86Box saves on exit and would carry into the next run."""
+    lock_vm(vm)
     cfg = open(os.path.join(vm, '86box.cfg.template')).read().replace('@BENCH@', HERE)
     open(os.path.join(vm, '86box.cfg'), 'w').write(cfg)
     shutil.rmtree(os.path.join(vm, 'nvr'), ignore_errors=True)
