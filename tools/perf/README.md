@@ -1,0 +1,88 @@
+# Host performance benchmarks (macOS)
+
+Tools for measuring how fast the host runs 86Box: wall time for a fixed
+amount of emulated time, with 86Box held and unpaced through the automation
+socket. Guest benchmark scores are no use for this: they time themselves with
+the emulated clock, so they read the same whatever the host's speed.
+
+Every run starts from the same machine state (template config, no saved
+CMOS/RTC/flash, fresh disk copy, fixed `--automation-seed`), so the guest's
+timeline repeats exactly. Each result carries a check that the guest did the
+same work: the iteration counter of the synthetic guest, or a hash of all
+16 MB of guest RAM plus the CPU and FPU registers for the DOS tests. A
+timing comparison only counts if that check matches.
+
+86Box runs under Qt's offscreen platform, so no window opens. Set
+`BENCH_SHOW=1` to see it (that changes the timing: compare like with like).
+
+## Setup
+
+1. Build 86Box with `-D AUTOMATION=ON` (and `-D CMAKE_BUILD_TYPE=Optimized`
+   for the fastest build).
+2. ROMs: clone https://github.com/86Box/roms into `roms/` here, or point
+   `BENCH_ROMS` at it. The VMs use `machines/p55t2p4`, `machines/ibmat` and
+   `video/vga`.
+3. `./build-images.sh` assembles the boot-sector guests (`boot.S`,
+   `fputest.S`) into floppy images.
+4. For the DOS suite, download FreeDOS 1.4 (`FD14-LiteUSB.zip`,
+   https://www.freedos.org/download/) and Phil's DOS Benchmark Pack 1.6
+   (`dosbench_v1.6.zip`, https://philscomputerlab.com/dos-benchmark-pack.html),
+   then `./make-dos-disk.sh FD14-LiteUSB.zip dosbench_v1.6.zip`. Neither is
+   redistributed here. Guest state hashes compare runs on the same disk image
+   only.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `at286` (IBM AT, 8 MHz). |
+| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb (Pentium 200, recompiler, VGA). 10 s untimed lead, 20 s timed window. |
+| `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
+| `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
+| `fputest.py <86Box>` | x87 differential test (`fputest.S`): 48,000 iterations of FPU arithmetic under all 8 RC/PC combinations; a hash of the stored results, independent of timing. |
+| `dosprofile.py <86Box> <test> <out.txt>` | macOS `sample` of the process during a DOS test. |
+| `sampleself.py <sample.txt> <thread>` | Self time per function for one thread of a `sample` report (`main_thread` is the emulation thread). JIT code shows as `[JIT code]`. |
+| `jitdump.py <86Box> <test> <dir>` | Samples a test, then disassembles the hottest JIT addresses in the live process with lldb. |
+| `pgo-train.sh`, `pgo-train-dos.sh` | Train a PGO profile with an instrumented build (`-D PGO=GENERATE`); the DOS one holds Doom and Quake out. Build with `-D PGO=<file.profdata>`. |
+| `tests/test_add_rc.c` | Checks `x87_add_rc()` against the host's directed addition (build lines below). |
+
+`tests/test_add_rc.c` builds with:
+
+```
+clang -O3 -ffp-contract=fast -frounding-math -c tests/ref_add.c -o ref_add.o
+clang -O3 -ffp-contract=fast -I ../../src/cpu tests/test_add_rc.c ref_add.o -o test_add_rc
+./test_add_rc 200000000
+```
+
+## Results on an Apple M2 (December 2026)
+
+Wall time for 20 emulated seconds (DOS) or 5 (synthetic), median of 5 runs,
+86Box Optimized build with a window shown. Run-to-run noise is about ±1.5%.
+
+FPU changes in this branch (`x87_add_rc`, `codegen_fpu_rc_any`):
+
+| Test | Before | After | Faster | Guest |
+|---|---|---|---|---|
+| Quake timedemo | 1.989 s | 1.626 s | +22% | x87 results identical (fputest); timing model differs |
+| Doom timedemo | 1.013 s | 1.001 s | noise | identical state |
+| PC Player Benchmark | 1.155 s | 1.138 s | noise | identical state |
+| 3DBench | 0.943 s | 0.941 s | noise | identical state |
+| Chris's 3D Benchmark | 0.821 s | 0.825 s | noise | identical state |
+
+PGO (before the FPU changes), profile trained on PC Player, 3DBench, Chris's
+benchmark and the synthetic guest; Doom and Quake held out:
+
+| Test | Gain |
+|---|---|
+| Doom (held out) | +8.2% |
+| Quake (held out) | +3.2% |
+| PC Player / 3DBench / Chris's (trained) | +6% / +12% / +11% |
+| Synthetic: recompiler / interpreter / 286 | +8% / +25% / +49% |
+
+## Where the time goes (Quake, after the FPU changes)
+
+About 57% of the emulation thread is JIT code, and of that about 28% is the
+block link routine (run on every block-to-block jump) and about 22% the
+shared memory access stubs, whose hottest instruction is the `readlookup2`
+lookup. VGA byte writes (`svga_write_common`) are next at about 11%, then
+REP MOVS helpers, the dispatch loop and the timers.
