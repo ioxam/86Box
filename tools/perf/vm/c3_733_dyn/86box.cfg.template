@@ -1,0 +1,24 @@
+[Machine]
+machine = cubx
+cpu_family = c3_samuel
+cpu_speed = 733333333
+cpu_multi = 5.5
+mem_size = 65536
+cpu_use_dynarec = 1
+time_sync = disabled
+
+[General]
+confirm_exit = 0
+confirm_reset = 0
+confirm_save = 0
+
+[Video]
+gfxcard = vga
+
+[Sound]
+sndcard = none
+
+[Floppy and CD-ROM drives]
+fdd_01_type = 35_2hd
+fdd_01_fn = @BENCH@/bench.img
+fdd_02_type = none

@@ -21,7 +21,7 @@ timing comparison only counts if that check matches.
    for the fastest build).
 2. ROMs: clone https://github.com/86Box/roms into `roms/` here, or point
    `BENCH_ROMS` at it. The VMs use `machines/p55t2p4`, `machines/ibmat`,
-   `machines/se440bx2`, `video/vga` and `video/s3`.
+   `machines/se440bx2`, `machines/cubx`, `video/vga` and `video/cirruslogic`.
 3. `./build-images.sh` assembles the boot-sector guests (`boot.S`,
    `fputest.S`) into floppy images.
 4. For the DOS suite, download FreeDOS 1.4 (`FD14-LiteUSB.zip`,
@@ -36,7 +36,7 @@ timing comparison only counts if that check matches.
 | Tool | What it does |
 |---|---|
 | `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `mmx233_dyn` (Pentium MMX 233, recompiler), `at286` (IBM AT, 8 MHz). |
-| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb, qloop (Quake's demos in a loop, for fast CPUs). VMs with `BENCH_DOS_VM`: `dos_p200` (default, Pentium 200, ISA VGA), `dos_mmx233`, `dos_p2_300` and `dos_p2_450` (Intel SE440BX-2, S3 Trio64 PCI). |
+| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb, qloop (Quake's demos in a loop, for fast CPUs). VMs with `BENCH_DOS_VM`: `dos_p200` (default, Pentium 200, ISA VGA), `dos_mmx233`, `dos_p2_300` and `dos_p2_450` (Intel SE440BX-2), `dos_cel533` and `dos_c3_733` (ASUS CUBX); the last four with a Cirrus Logic GD5436 PCI. |
 | `duration.py <86Box> <test>` | How long a test keeps rendering on a VM: the window must not run past it. |
 | `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
 | `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
@@ -121,22 +121,35 @@ benchmark and the synthetic guest; Doom and Quake held out:
 ## Toward saturating the host (December 2026, this branch)
 
 Speed is emulated time over wall time, unpaced, on the M2: 1.0x is real
-time. A Pentium II with a PCI card is the first load that comes close: the
-guest stops waiting on ISA video and computes all the time.
+time. A Pentium II class CPU with a PCI card is the first load that comes
+close: the guest stops waiting on ISA video and computes all the time.
 
 | VM | Quake demo loop | PC Player | synthetic |
 |---|---|---|---|
 | Pentium 200, ISA VGA | 14.1x | 19.2x | 6.9x |
 | Pentium MMX 233, ISA VGA | 13.7x | 18.6x | 6.3x |
-| Pentium II 300, S3 Trio64 PCI | 3.2x | 3.4x | 2.7x |
-| Pentium II 450, S3 Trio64 PCI | 2.9x | 2.5x | 1.85x |
+| Pentium II 300, Cirrus GD5436 PCI | 3.7x | 4.8x | 2.7x |
+| Pentium II 450, Cirrus GD5436 PCI | 3.3x | 4.1x | 1.85x |
+| Celeron 533 (ASUS CUBX), Cirrus GD5436 PCI | 3.1x | 3.8x | 2.5x |
+| VIA C3 733 (ASUS CUBX), Cirrus GD5436 PCI | 3.5x | 4.3x | 3.1x |
 
-At the Pentium II 450 JIT code is 74-82% of the emulation thread: the block
-link routine is 32-39% of it and the memory access stubs 28-29%, the guest's
-own code the rest. Faster CPUs (Celeron 533, VIA C3 733) need a Socket 370
-board; the Award BIOS boards tried (ASUS CUBX, and the P3B-F for Slot 1)
-don't boot the FreeDOS disk, in upstream too: their INT 13h extended read
-reports success and leaves zeros.
+No VM falls below real time on the M2. At the Pentium II 450 JIT code is
+74-82% of the emulation thread: the block link routine is 32-39% of it and
+the memory access stubs 28-29%, the guest's own code the rest.
+
+Two things these VMs work around:
+
+- The Award BIOS of the ASUS CUBX and P3B-F runs a disk in CHS (NORMAL)
+  mode when it has 1024 cylinders or fewer, or when its partition table has
+  a CHS layout that fits, and its INT 13h extended read then fills the task
+  file with an LBA but leaves the LBA bit clear: the drive, as the ATA
+  standard says, reads that as CHS, a different sector. FreeDOS reads through
+  INT 13h extensions and does not boot. 86Box does what the standard says
+  here. A VM that declares a bigger disk than the image gets a sparse copy of
+  that size with its partition's CHS end marked past CHS addressing
+  (dosbench.py), which puts the BIOS in LBA mode.
+- 86Box's S3 Trio64 runs its accelerator on a host thread, which makes
+  runs with it differ by host timing; the Cirrus Logic GD5436 does not.
 
 ## Where the time goes (Quake, after the FPU changes)
 
