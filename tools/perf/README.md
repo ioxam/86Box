@@ -35,8 +35,8 @@ timing comparison only counts if that check matches.
 
 | Tool | What it does |
 |---|---|
-| `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `at286` (IBM AT, 8 MHz). |
-| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb (Pentium 200, recompiler, VGA). 10 s untimed lead, 20 s timed window. |
+| `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `mmx233_dyn` (Pentium MMX 233, recompiler), `at286` (IBM AT, 8 MHz). |
+| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb (Pentium 200, recompiler, VGA; `BENCH_DOS_VM=dos_mmx233` for a Pentium MMX 233). 10 s untimed lead, 20 s timed window. |
 | `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
 | `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
 | `verify.sh <base 86Box> <new 86Box> [runs]` | What a host-side change must not change, on two builds: fputest results, synthetic guest work, Chris's benchmark score and finish time. Fails if any differs; prints both builds' speed. |
@@ -88,6 +88,24 @@ changes, measured headless:
 | PC Player Benchmark | 1.062 s | 1.036 s | +2.5% | identical state |
 | 3DBench | 0.867 s | 0.844 s | +2.7% | identical state |
 | Chris's 3D Benchmark | 0.755 s | 0.741 s | +1.9% | same score, same finish time |
+
+All three CPU-side changes together (FPU changes and the 50us slice) against
+upstream, on the fastest Pentium the board takes (Pentium MMX 233), headless:
+
+| Test | Upstream | This branch | Faster |
+|---|---|---|---|
+| Quake timedemo | 1.882 s | 1.482 s | +27% |
+| Doom timedemo | 0.985 s | 0.935 s | +5% |
+| PC Player Benchmark | 1.102 s | 1.067 s | +3% |
+| 3DBench | 0.864 s | 0.856 s | noise |
+| Chris's 3D Benchmark | 0.758 s | 0.750 s | noise |
+
+Chris's benchmark reports the same score at the same emulated millisecond.
+On this CPU's timing model the 50us slice moves where a quantum ends by up to
+a block: after 30 s of Doom the guest state differs in 3 bytes of RAM and the
+time stamp counter by 460 cycles (2 us), with no drift. The DOS benchmarks
+here are largely bound by the emulated ISA VGA's wait states, so a faster
+guest CPU gives them more host work per emulated second but few more frames.
 
 PGO (before the FPU changes), profile trained on PC Player, 3DBench, Chris's
 benchmark and the synthetic guest; Doom and Quake held out:

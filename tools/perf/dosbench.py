@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bench import Client, ROMS, reset_vm, headless_env  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VM = os.path.join(HERE, 'vm', 'dos_p200')
+# The DOS VM: dos_p200 (Pentium 200) by default, BENCH_DOS_VM=dos_mmx233 for a Pentium MMX 233
+VM = os.path.join(HERE, 'vm', os.environ.get('BENCH_DOS_VM', 'dos_p200'))
 PRISTINE = os.path.join(HERE, 'dos', 'dosbench-pristine.img')
 
 # key: set-1 scancode of the menu letter in fdauto.bat
