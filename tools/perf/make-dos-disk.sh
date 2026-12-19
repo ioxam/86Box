@@ -19,14 +19,16 @@ unzip -q "$PACK" -d "$WORK/pack"
 mkdir -p "$HERE/dos"
 # The installer's packages make room for the pack (it needs about 26 MB).
 printf '%s\r\n' '@echo off' 'SET DOSDIR=\FREEDOS' 'SET PATH=\FREEDOS\BIN;\DOSBENCH' \
-    'cd \DOSBENCH\MARKS' 'echo BENCH-MENU-READY' 'choice.exe /n /c:dqp3c' \
-    'if errorlevel 5 goto chrisb' 'if errorlevel 4 goto bench3d' 'if errorlevel 3 goto pcpb' \
+    'cd \DOSBENCH\MARKS' 'echo BENCH-MENU-READY' 'choice.exe /n /c:dqp3cl' \
+    'if errorlevel 6 goto qloop' 'if errorlevel 5 goto chrisb' 'if errorlevel 4 goto bench3d' 'if errorlevel 3 goto pcpb' \
     'if errorlevel 2 goto quake' 'if errorlevel 1 goto doom' 'goto end' \
     ':doom' 'cd DOOMS' 'doom -config max.cfg -timedemo demo3' 'goto end' \
     ':quake' 'cd QUAKES' 'quake.exe +timedemo demo1 +exec mode0.cfg -nosound -nocdaudio' 'goto end' \
     ':pcpb' 'cd PCPBENCH' 'pcpbench /vgamode' 'goto end' \
     ':bench3d' 'cd 3DBENCH2' '3dbench2' 'goto end' \
-    ':chrisb' 'cd CHRISB' 'bench' ':end' 'echo BENCH-DONE' > "$WORK/fdauto.bat"
+    ':chrisb' 'cd CHRISB' 'bench' 'goto end' \
+    ':qloop' 'cd QUAKES' 'quake.exe -nosound -nocdaudio +exec mode0.cfg' \
+    ':end' 'echo BENCH-DONE' > "$WORK/fdauto.bat"
 if [ "$(uname)" = Darwin ]; then
     mkdir -p "$MNT"
     hdiutil attach -imagekey diskimage-class=CRawDiskImage -mountpoint "$MNT" "$WORK/FD14LITE.img" >/dev/null
