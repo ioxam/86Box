@@ -27,8 +27,8 @@ timing comparison only counts if that check matches.
 4. For the DOS suite, download FreeDOS 1.4 (`FD14-LiteUSB.zip`,
    https://www.freedos.org/download/) and Phil's DOS Benchmark Pack 1.6
    (`dosbench_v1.6.zip`, https://philscomputerlab.com/dos-benchmark-pack.html),
-   then `./make-dos-disk.sh FD14-LiteUSB.zip dosbench_v1.6.zip`. Neither is
-   redistributed here. Guest state hashes compare runs on the same disk image
+   then `./make-dos-disk.sh FD14-LiteUSB.zip dosbench_v1.6.zip` (macOS, or Linux with
+   mtools). Neither is redistributed here. Guest state hashes compare runs on the same disk image
    only.
 
 ## Tools
@@ -39,6 +39,8 @@ timing comparison only counts if that check matches.
 | `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb (Pentium 200, recompiler, VGA). 10 s untimed lead, 20 s timed window. |
 | `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
 | `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
+| `verify.sh <base 86Box> <new 86Box> [runs]` | What a host-side change must not change, on two builds: fputest results, synthetic guest work, Chris's benchmark score and finish time. Fails if any differs; prints both builds' speed. |
+| `guestscore.py <86Box> <test>` | Runs a DOS test to its end and prints the score the guest reports (timed by the emulated clock). |
 | `fputest.py <86Box>` | x87 differential test (`fputest.S`): 48,000 iterations of FPU arithmetic under all 8 RC/PC combinations; a hash of the stored results, independent of timing. |
 | `dosprofile.py <86Box> <test> <out.txt>` | macOS `sample` of the process during a DOS test. |
 | `sampleself.py <sample.txt> <thread>` | Self time per function for one thread of a `sample` report (`main_thread` is the emulation thread). JIT code shows as `[JIT code]`. |
@@ -54,6 +56,13 @@ clang -O3 -ffp-contract=fast -I ../../src/cpu tests/test_add_rc.c ref_add.o -o t
 ./test_add_rc 200000000
 ```
 
+## Other hosts: CI
+
+`.github/workflows/perf_verify.yml` builds the branch and the upstream commit
+it starts from on GitHub's x86-64 and arm64 Ubuntu runners and runs
+`verify.sh` on both, so a change made and measured on Apple Silicon is also
+checked on Intel/AMD. `make-dos-disk.sh` uses mtools on Linux.
+
 ## Results on an Apple M2 (December 2026)
 
 Wall time for 20 emulated seconds (DOS) or 5 (synthetic), median of 5 runs,
@@ -68,6 +77,17 @@ FPU changes in this branch (`x87_add_rc`, `codegen_fpu_rc_any`):
 | PC Player Benchmark | 1.155 s | 1.138 s | noise | identical state |
 | 3DBench | 0.943 s | 0.941 s | noise | identical state |
 | Chris's 3D Benchmark | 0.821 s | 0.825 s | noise | identical state |
+
+Dispatch slice of 50us instead of 5us (`386_dynarec.c`), on top of the FPU
+changes, measured headless:
+
+| Test | Before | After | Faster | Guest |
+|---|---|---|---|---|
+| Doom timedemo | 0.965 s | 0.911 s | +5.9% | identical state |
+| Quake timedemo | 1.528 s | 1.451 s | +5.3% | identical state |
+| PC Player Benchmark | 1.062 s | 1.036 s | +2.5% | identical state |
+| 3DBench | 0.867 s | 0.844 s | +2.7% | identical state |
+| Chris's 3D Benchmark | 0.755 s | 0.741 s | +1.9% | same score, same finish time |
 
 PGO (before the FPU changes), profile trained on PC Player, 3DBench, Chris's
 benchmark and the synthetic guest; Doom and Quake held out:
