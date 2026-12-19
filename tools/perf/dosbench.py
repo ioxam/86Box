@@ -37,10 +37,36 @@ TESTS = {
 }
 
 
+def disk_geometry_bytes(vm):
+    """The disk size the VM's hdd_01_parameters (sectors, heads, cylinders) declare."""
+    for line in open(os.path.join(vm, '86box.cfg.template')):
+        if line.startswith('hdd_01_parameters'):
+            spt, hpc, cyl = (int(x) for x in line.split('=')[1].split(',')[:3])
+            return spt * hpc * cyl * 512
+    return 0
+
+
 def launch(binary):
     reset_vm(VM)
-    shutil.copyfile(PRISTINE, os.path.join(VM, 'run.img'))
-    os.chmod(os.path.join(VM, 'run.img'), 0o644)
+    run = os.path.join(VM, 'run.img')
+    shutil.copyfile(PRISTINE, run)
+    os.chmod(run, 0o644)
+    # A VM may declare a bigger disk than the image: the copy grows (sparse)
+    # to it, the partition staying as it is. The Award BIOS of the ASUS CUBX
+    # and P3B-F runs a disk of 1024 cylinders or fewer in CHS mode, and its
+    # INT 13h extended read then fills the task file with an LBA but leaves
+    # the LBA bit clear, so FreeDOS, which reads through INT 13h extensions,
+    # gets the wrong sectors; a bigger disk runs in LBA mode.
+    want = disk_geometry_bytes(VM)
+    if want > os.path.getsize(run):
+        with open(run, 'r+b') as f:
+            f.truncate(want)
+            # The partition's CHS end (64/15/63) matches a 16-head CHS
+            # geometry, which the Award BIOS's auto detection keeps: mark it
+            # as past CHS addressing (1023/254/63), as tools do for an LBA
+            # partition, so the BIOS picks LBA mode.
+            f.seek(446 + 5)
+            f.write(bytes([0xfe, 0xff, 0xff]))
     sock = os.path.join(tempfile.mkdtemp(prefix='86dos'), 's')
     log = open(os.path.join(VM, 'bench-86box.log'), 'w')
     p = subprocess.Popen([binary, '--automation', 'unix:' + sock, '--automation-hold',

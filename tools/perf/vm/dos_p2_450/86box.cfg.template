@@ -13,7 +13,7 @@ confirm_reset = 0
 confirm_save = 0
 
 [Video]
-gfxcard = s3_trio64_pci
+gfxcard = cl_gd5436_pci
 
 [Sound]
 sndcard = none
