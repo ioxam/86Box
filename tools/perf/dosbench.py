@@ -4,7 +4,7 @@ Usage:
   python3 -I dosbench.py <86Box binary> <test> [--runs N]          time one test
   python3 -I dosbench.py <86Box binary> <test> --explore <dir>     screenshots every 5 s
 
-Tests: doom, quake, pcpbench, 3dbench, chrisb.
+Tests: doom, quake, pcpbench, 3dbench, chrisb, qloop.
 
 Every run starts from a fresh copy of the pristine disk, held, with a fixed
 seed: the guest's timeline is the same in every build. The harness boots to
@@ -31,6 +31,9 @@ TESTS = {
     'pcpbench': {'key': 0x19, 'lead_ms': 10000, 'window_ms': 20000},
     '3dbench':  {'key': 0x04, 'lead_ms': 10000, 'window_ms': 20000},
     'chrisb':   {'key': 0x2e, 'lead_ms': 5000, 'window_ms': 20000},
+    # Quake's attract mode: its demos in a loop, rendered as fast as the CPU
+    # allows, for as long as it runs. The load for a fast guest CPU.
+    'qloop':    {'key': 0x26, 'lead_ms': 15000, 'window_ms': 20000},
 }
 
 
