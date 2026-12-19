@@ -1,0 +1,16 @@
+# Generated or third-party: never committed
+*.img
+*.o
+*.profdata
+*.profraw
+*.jsonl
+roms
+dos/
+prof/
+tests/test_add_rc
+tests/*.o
+vm/*/86box.cfg
+vm/*/nvr/
+vm/*/*.log
+vm/*/run.img
+__pycache__/
