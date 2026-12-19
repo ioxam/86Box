@@ -80,6 +80,40 @@ add_link_options(
     "$<$<CONFIG:Optimized>:${_optimized_link_lto}>"
 )
 
+# Profile-guided optimization, in two builds:
+#   -D PGO=GENERATE        instrumented; each run writes a raw profile
+#                          (LLVM_PROFILE_FILE for Clang, the object dirs for GCC)
+#   -D PGO=<file.profdata> (Clang, merged with llvm-profdata) or
+#   -D PGO=USE             (GCC, the profiles beside the objects)
+set(PGO "" CACHE STRING "Profile-guided optimization: GENERATE, a Clang .profdata file, or USE (GCC)")
+if(PGO)
+    if(PGO STREQUAL "GENERATE")
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            set(_pgo_flags -fprofile-instr-generate)
+        else()
+            set(_pgo_flags -fprofile-generate)
+        endif()
+        add_compile_options(${_pgo_flags})
+        add_link_options(${_pgo_flags})
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+        if(NOT EXISTS "${PGO}")
+            message(FATAL_ERROR "PGO profile not found: ${PGO}")
+        endif()
+        # A function the training run never reached has no profile; that is
+        # expected, not a problem worth a warning per file.
+        add_compile_options("-fprofile-instr-use=${PGO}"
+                            -Wno-profile-instr-unprofiled
+                            -Wno-profile-instr-missing)
+        add_link_options("-fprofile-instr-use=${PGO}")
+    elseif(PGO STREQUAL "USE")
+        add_compile_options(-fprofile-use -fprofile-partial-training -Wno-missing-profile)
+        add_link_options(-fprofile-use)
+    else()
+        message(FATAL_ERROR "PGO must be GENERATE, a Clang .profdata file, or USE (GCC)")
+    endif()
+    message(STATUS "Profile-guided optimization: ${PGO}")
+endif()
+
 add_compile_definitions(CMAKE)
 add_compile_definitions("$<$<CONFIG:Debug>:DEBUG>")
 
