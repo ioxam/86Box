@@ -20,8 +20,8 @@ timing comparison only counts if that check matches.
 1. Build 86Box with `-D AUTOMATION=ON` (and `-D CMAKE_BUILD_TYPE=Optimized`
    for the fastest build).
 2. ROMs: clone https://github.com/86Box/roms into `roms/` here, or point
-   `BENCH_ROMS` at it. The VMs use `machines/p55t2p4`, `machines/ibmat` and
-   `video/vga`.
+   `BENCH_ROMS` at it. The VMs use `machines/p55t2p4`, `machines/ibmat`,
+   `machines/se440bx2`, `video/vga` and `video/s3`.
 3. `./build-images.sh` assembles the boot-sector guests (`boot.S`,
    `fputest.S`) into floppy images.
 4. For the DOS suite, download FreeDOS 1.4 (`FD14-LiteUSB.zip`,
@@ -36,7 +36,8 @@ timing comparison only counts if that check matches.
 | Tool | What it does |
 |---|---|
 | `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `mmx233_dyn` (Pentium MMX 233, recompiler), `at286` (IBM AT, 8 MHz). |
-| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb (Pentium 200, recompiler, VGA; `BENCH_DOS_VM=dos_mmx233` for a Pentium MMX 233). 10 s untimed lead, 20 s timed window. |
+| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb, qloop (Quake's demos in a loop, for fast CPUs). VMs with `BENCH_DOS_VM`: `dos_p200` (default, Pentium 200, ISA VGA), `dos_mmx233`, `dos_p2_300` and `dos_p2_450` (Intel SE440BX-2, S3 Trio64 PCI). |
+| `duration.py <86Box> <test>` | How long a test keeps rendering on a VM: the window must not run past it. |
 | `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
 | `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
 | `verify.sh <base 86Box> <new 86Box> [runs]` | What a host-side change must not change, on two builds: fputest results, synthetic guest work, Chris's benchmark score and finish time. Fails if any differs; prints both builds' speed. |
@@ -116,6 +117,26 @@ benchmark and the synthetic guest; Doom and Quake held out:
 | Quake (held out) | +3.2% |
 | PC Player / 3DBench / Chris's (trained) | +6% / +12% / +11% |
 | Synthetic: recompiler / interpreter / 286 | +8% / +25% / +49% |
+
+## Toward saturating the host (December 2026, this branch)
+
+Speed is emulated time over wall time, unpaced, on the M2: 1.0x is real
+time. A Pentium II with a PCI card is the first load that comes close: the
+guest stops waiting on ISA video and computes all the time.
+
+| VM | Quake demo loop | PC Player | synthetic |
+|---|---|---|---|
+| Pentium 200, ISA VGA | 14.1x | 19.2x | 6.9x |
+| Pentium MMX 233, ISA VGA | 13.7x | 18.6x | 6.3x |
+| Pentium II 300, S3 Trio64 PCI | 3.2x | 3.4x | 2.7x |
+| Pentium II 450, S3 Trio64 PCI | 2.9x | 2.5x | 1.85x |
+
+At the Pentium II 450 JIT code is 74-82% of the emulation thread: the block
+link routine is 32-39% of it and the memory access stubs 28-29%, the guest's
+own code the rest. Faster CPUs (Celeron 533, VIA C3 733) need a Socket 370
+board; the Award BIOS boards tried (ASUS CUBX, and the P3B-F for Slot 1)
+don't boot the FreeDOS disk, in upstream too: their INT 13h extended read
+reports success and leaves zeros.
 
 ## Where the time goes (Quake, after the FPU changes)
 
