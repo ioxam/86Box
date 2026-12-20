@@ -16,7 +16,7 @@
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan)                                                                                                                                \
             result = extF80_add(a, use_var, &status);                                                                                               \
@@ -38,7 +38,7 @@ next_ins:                                                                       
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan) {                                                                                                                              \
             result = extF80_div(a, use_var, &status);                                                                                               \
@@ -60,7 +60,7 @@ next_ins:                                                                       
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan) {                                                                                                                              \
             result = extF80_div(use_var, a, &status);                                                                                               \
@@ -82,7 +82,7 @@ next_ins:                                                                       
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan) {                                                                                                                              \
             result = extF80_mul(a, use_var, &status);                                                                                               \
@@ -104,7 +104,7 @@ next_ins:                                                                       
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan)                                                                                                                                \
             result = extF80_sub(a, use_var, &status);                                                                                               \
@@ -126,7 +126,7 @@ next_ins:                                                                       
             FPU_stack_underflow(fetchdat, 0, 0);                                                                                                    \
             goto next_ins;                                                                                                                          \
         }                                                                                                                                           \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                          \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                          \
         a      = FPU_read_regi(0);                                                                                                                  \
         if (!is_nan)                                                                                                                                \
             result = extF80_sub(use_var, a, &status);                                                                                               \
@@ -215,8 +215,8 @@ next_ins:                                                                       
     }
 
 // clang-format off
-sf_FPU_CORES(s, float32, f32_to_extF80(temp, &status), FPU_handle_NaN32(a, temp, &result, &status), _32)
-sf_FPU_CORES(d, float64, f64_to_extF80(temp, &status), FPU_handle_NaN64(a, temp, &result, &status), _64)
+sf_FPU_CORES(s, float32, f32_to_extF80(temp, &status), FPU_handle_NaN32_pre(a, temp, &result, &status), _32)
+sf_FPU_CORES(d, float64, f64_to_extF80(temp, &status), FPU_handle_NaN64_pre(a, temp, &result, &status), _64)
 sf_FPU_CORES(iw, uint16_t, i32_to_extF80((int16_t)temp), 0, _i16)
 sf_FPU_CORES(il, uint32_t, i32_to_extF80((int32_t)temp), 0, _i32)
 
@@ -252,7 +252,7 @@ sf_core_FADD_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_add(a, b, &status);
@@ -286,7 +286,7 @@ sf_core_FADD_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_add(a, b, &status);
@@ -321,7 +321,7 @@ sf_core_FADDP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_add(a, b, &status);
@@ -358,7 +358,7 @@ sf_core_FDIV_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_div(a, b, &status);
@@ -393,7 +393,7 @@ sf_core_FDIV_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_div(a, b, &status);
@@ -427,7 +427,7 @@ sf_core_FDIVP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_div(a, b, &status);
@@ -464,7 +464,7 @@ sf_core_FDIVR_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_div(a, b, &status);
@@ -498,7 +498,7 @@ sf_core_FDIVR_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_div(a, b, &status);
@@ -532,7 +532,7 @@ sf_core_FDIVRP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_div(a, b, &status);
@@ -569,7 +569,7 @@ sf_core_FMUL_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_mul(a, b, &status);
@@ -604,7 +604,7 @@ sf_core_FMUL_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_mul(a, b, &status);
@@ -639,7 +639,7 @@ sf_core_FMULP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_mul(a, b, &status);
@@ -676,7 +676,7 @@ sf_core_FSUB_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_sub(a, b, &status);
@@ -711,7 +711,7 @@ sf_core_FSUB_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_sub(a, b, &status);
@@ -746,7 +746,7 @@ sf_core_FSUBP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_sub(a, b, &status);
@@ -783,7 +783,7 @@ sf_core_FSUBR_st0_stj(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(fetchdat & 7);
     b      = FPU_read_regi(0);
     result = extF80_sub(a, b, &status);
@@ -818,7 +818,7 @@ sf_core_FSUBR_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_sub(a, b, &status);
@@ -853,7 +853,7 @@ sf_core_FSUBRP_sti_st0(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, fetchdat & 7, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     result = extF80_sub(a, b, &status);
@@ -888,7 +888,7 @@ sf_core_FSQRT(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_sqrt(FPU_read_regi(0), &status);
 
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
@@ -920,7 +920,7 @@ sf_core_FRNDINT(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_roundToInt_normal(FPU_read_regi(0), &status);
 
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
@@ -954,7 +954,7 @@ sf_core_FRINT2(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_roundToInt(FPU_read_regi(0), softfloat_round_near_maxMag, true, &status);
 
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
@@ -986,7 +986,7 @@ sf_core_FRINEAR(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_roundToInt(FPU_read_regi(0), softfloat_round_near_even, true, &status);
 
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
@@ -1019,7 +1019,7 @@ sf_core_FRICHOP(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_roundToInt(FPU_read_regi(0), softfloat_round_to_zero, true, &status);
 
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
