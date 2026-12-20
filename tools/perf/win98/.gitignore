@@ -1,0 +1,4 @@
+# Snapshot disk, NVRAM, ROMs, run folder, screenshots and profiles: local only
+data/
+*.VHD
+nvr.snap

@@ -1,0 +1,56 @@
+[PS/2 Mouse]
+buttons = 4
+
+[General]
+vid_renderer = qt_software
+
+[Machine]
+cpu_family = pentium2_deschutes
+cpu_multi = 4.5
+cpu_speed = 450000000
+cpu_use_dynarec = 1
+fpu_type = internal
+machine = p3bf
+mem_size = 65536
+
+[Video]
+gfxcard = virge385_pci
+voodoo = 1
+
+[Input devices]
+keyboard_type = keyboard_ps2
+mouse_type = ps2
+tablet_type = none
+
+[Sound]
+sndcard = sbawe64_gold
+
+[Network]
+net_01_card = ne2kpci
+net_01_link = 2
+net_02_link = 0
+net_03_link = 0
+net_04_link = 0
+
+[Hard disks]
+hdd_01_fn = run.VHD
+hdd_01_ide_channel = 0:0
+hdd_01_parameters = 63, 16, 4161, 0, ide
+hdd_01_speed = ramdisk
+hdd_01_vhd_blocksize = 4096
+
+[Floppy and CD-ROM drives]
+cdrom_01_ide_channel = 0:1
+cdrom_01_parameters = 1, atapi
+cdrom_01_speed = 42
+fdd_01_type = 35_2hd
+fdd_02_type = none
+fdd_host_buffering = 1
+
+[Realtek RTL8029AS #1]
+mac = d3:e5:cb
+
+[3Dfx Voodoo Graphics]
+type = voodoo_2
+framebuffer_memory = 4
+texture_memory = 4
