@@ -892,6 +892,45 @@ codegen_fpu_handover(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t 
     codegen_exit_stamp(ir, 1);
 }
 
+/* A compiled softfloat x87 instruction (codegen_ops_fpu_sf.c) whose guard
+   failed: the interpreter's handler runs it, as it does every softfloat
+   instruction the recompiler leaves alone. The pointers are recorded as for
+   that interpreted instruction, ahead of the call and not with a pending
+   exception the handler takes first (codegen_fpu_emit_record_interp), and
+   the block is left after it. A memory operand's address is in IREG_eaaddr
+   already, in target_seg; the handler's fetch_ea makes no walk of its own,
+   as for codegen_fpu_handover. */
+void
+codegen_fpu_sf_handover(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg)
+{
+    const int mem = ((fetchdat >> 6) & 3) != 3;
+
+    uop_MOV_IMM(ir, IREG_rm_mod_reg, (fetchdat & 7) | (((fetchdat >> 6) & 3) << 8) | (((fetchdat >> 3) & 7) << 16));
+    uop_MOV_IMM(ir, IREG_pc, interp_pc);
+    uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    uop_MOV_IMM(ir, IREG_op32, op_32);
+    if (target_seg)
+        uop_MOV_PTR(ir, IREG_ea_seg, (void *) target_seg);
+    if (mem)
+        uop_STORE_PTR_IMM(ir, &cpu_state.handover_walk, 0);
+    codegen_fpu_emit_record_interp(ir, mem, 1);
+    uop_CALL_INSTRUCTION_FUNC(ir, codegen_fpu_handler, fetchdat);
+    if (cpu_debug_regs_486)
+        uop_CALL_FUNC(ir, dynarec_rf_after_op);
+    uop_JMP(ir, codegen_exit_rout);
+    codegen_exit_stamp(ir, 1);
+}
+
+/* The FPU's pointers for a compiled instruction ahead of its call, as the
+   interpreted one has them (codegen_fpu_emit_record_interp), a memory
+   operand's in target_seg (codegen_ops_fpu_sf.c) */
+void
+codegen_fpu_sf_record(ir_data_t *ir, x86seg *target_seg)
+{
+    codegen_ea_target_seg = target_seg;
+    codegen_fpu_record_pointers(ir);
+}
+
 /* A store from ST(0) when it is empty, a stack underflow: the interpreter
    does it (x87_empty_store, opFST: IE and SF, the indefinite stored when
    masked). An extended denormal in ST(0) goes to it too. */
@@ -1023,6 +1062,21 @@ static int
 codegen_x87_interpreted(void)
 {
     return fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL);
+}
+
+/* The table of x87 instructions compiled for the softfloat FPU
+   (codegen_ops_fpu_sf.c), when the softfloat FPU is all that leaves the
+   escape to the interpreter: its other instructions are interpreted */
+static RecompOpFn *
+codegen_x87_sf_table(RecompOpFn *table)
+{
+#ifdef CODEGEN_BACKEND_HAS_PTR_IDX
+    if (fpu_softfloat && hasfpu && (fpu_type >= FPU_287XL))
+        return table;
+#else
+    (void) table;
+#endif
+    return NULL;
 }
 
 /* FIST(P) of a word or doubleword on the x86-64 backend: its conversion
@@ -1416,7 +1470,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 x87_op          = ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op87            = (op87 & 0xf800) | ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op_table        = (op_32 & 0x200) ? x86_dynarec_opcodes_d8_a32 : x86_dynarec_opcodes_d8_a16;
-                recomp_op_table = codegen_x87_interpreted() ? NULL : recomp_opcodes_d8;
+                recomp_op_table = codegen_x87_interpreted() ? codegen_x87_sf_table(recomp_opcodes_sf) : recomp_opcodes_d8;
                 opcode_shift    = 3;
                 opcode_mask     = 0x1f;
                 over            = 1;
@@ -1432,7 +1486,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 x87_op          = ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op87            = (op87 & 0xf800) | ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op_table        = (op_32 & 0x200) ? x86_dynarec_opcodes_d9_a32 : x86_dynarec_opcodes_d9_a16;
-                recomp_op_table = codegen_x87_interpreted() ? NULL : recomp_opcodes_d9;
+                recomp_op_table = codegen_x87_interpreted() ? codegen_x87_sf_table(recomp_opcodes_d9_sf) : recomp_opcodes_d9;
                 opcode_mask     = 0xff;
                 over            = 1;
                 pc_off          = -1;
@@ -1447,7 +1501,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 x87_op          = ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op87            = (op87 & 0xf800) | ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op_table        = (op_32 & 0x200) ? x86_dynarec_opcodes_da_a32 : x86_dynarec_opcodes_da_a16;
-                recomp_op_table = codegen_x87_interpreted() ? NULL : recomp_opcodes_da;
+                recomp_op_table = codegen_x87_interpreted() ? codegen_x87_sf_table(recomp_opcodes_sf) : recomp_opcodes_da;
                 opcode_mask     = 0xff;
                 over            = 1;
                 pc_off          = -1;
@@ -1477,7 +1531,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 x87_op          = ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op87            = (op87 & 0xf800) | ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op_table        = (op_32 & 0x200) ? x86_dynarec_opcodes_dc_a32 : x86_dynarec_opcodes_dc_a16;
-                recomp_op_table = codegen_x87_interpreted() ? NULL : recomp_opcodes_dc;
+                recomp_op_table = codegen_x87_interpreted() ? codegen_x87_sf_table(recomp_opcodes_sf) : recomp_opcodes_dc;
                 opcode_shift    = 3;
                 opcode_mask     = 0x1f;
                 over            = 1;
@@ -1508,7 +1562,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 x87_op          = ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op87            = (op87 & 0xf800) | ((opcode & 0x07) << 8) | (fetchdat & 0xff);
                 op_table        = (op_32 & 0x200) ? x86_dynarec_opcodes_de_a32 : x86_dynarec_opcodes_de_a16;
-                recomp_op_table = codegen_x87_interpreted() ? NULL : recomp_opcodes_de;
+                recomp_op_table = codegen_x87_interpreted() ? codegen_x87_sf_table(recomp_opcodes_sf) : recomp_opcodes_de;
                 opcode_mask     = 0xff;
                 over            = 1;
                 pc_off          = -1;

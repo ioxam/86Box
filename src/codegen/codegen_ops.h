@@ -13,6 +13,8 @@ extern RecompOpFn recomp_opcodes_0f_no_mmx[512];
 extern RecompOpFn recomp_opcodes_3DNOW[256];
 extern RecompOpFn recomp_opcodes_d8[512];
 extern RecompOpFn recomp_opcodes_d9[512];
+extern RecompOpFn recomp_opcodes_d9_sf[512];
+extern RecompOpFn recomp_opcodes_sf[512];
 extern RecompOpFn recomp_opcodes_da[512];
 extern RecompOpFn recomp_opcodes_db[512];
 extern RecompOpFn recomp_opcodes_dc[512];
