@@ -163,6 +163,10 @@ REP MOVS helpers, the dispatch loop and the timers.
 
 ## Windows 98 (December 2026)
 
+*Legacy:* these scripts drive the first Windows 98 snapshot (S3 ViRGE +
+Voodoo 2, 64 MB) with keypresses from the host. The suite for the new
+image is being built from scratch; see `PLAN.md`.
+
 `win98/` drives a Windows 98 SE install through the automation socket.
 Every run boots a fresh copy of a snapshot, so runs start from the same
 disk and NVRAM. The disk, NVRAM and ROMs are not in the repository: put

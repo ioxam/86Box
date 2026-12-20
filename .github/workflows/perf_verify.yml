@@ -13,9 +13,11 @@ on:
         description: Base commit (default the merge base with 86Box master)
         required: false
         default: ""
+  # integration carries every topic branch and this workflow; topic branches
+  # alone do not contain it, so they are checked through integration.
   push:
     branches:
-      - apple-silicon-perf
+      - integration
     paths:
       - src/**
       - cmake/**
