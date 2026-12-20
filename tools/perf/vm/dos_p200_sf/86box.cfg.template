@@ -1,0 +1,29 @@
+[Machine]
+machine = p55t2p4
+cpu_family = pentium_p54c
+cpu_speed = 200000000
+cpu_multi = 3
+mem_size = 16384
+cpu_use_dynarec = 1
+fpu_softfloat = 1
+time_sync = disabled
+
+[General]
+confirm_exit = 0
+confirm_reset = 0
+confirm_save = 0
+
+[Video]
+gfxcard = vga
+
+[Sound]
+sndcard = none
+
+[Floppy and CD-ROM drives]
+fdd_01_type = 35_2hd
+fdd_02_type = none
+
+[Hard disks]
+hdd_01_parameters = 63, 16, 65, 0, ide
+hdd_01_fn = @BENCH@/vm/dos_p200_sf/run.img
+hdd_01_ide_channel = 0:0

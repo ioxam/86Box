@@ -36,10 +36,12 @@ timing comparison only counts if that check matches.
 | Tool | What it does |
 |---|---|
 | `bench.py <86Box> vm/<vm>` | Synthetic guest (`boot.S`, 16-bit integer/memory/call mix): times `step` of N emulated ms. VMs: `p200_dyn` (Pentium 200, recompiler), `p200_int` (same, interpreter), `mmx233_dyn` (Pentium MMX 233, recompiler), `at286` (IBM AT, 8 MHz). |
-| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb, qloop (Quake's demos in a loop, for fast CPUs). VMs with `BENCH_DOS_VM`: `dos_p200` (default, Pentium 200, ISA VGA), `dos_mmx233`, `dos_p2_300` and `dos_p2_450` (Intel SE440BX-2), `dos_cel533` and `dos_c3_733` (ASUS CUBX); the last four with a Cirrus Logic GD5436 PCI. |
+| `dosbench.py <86Box> <test>` | One DOS test: doom, quake, pcpbench, 3dbench, chrisb, qloop (Quake's demos in a loop, for fast CPUs). VMs with `BENCH_DOS_VM`: `dos_p200` (default, Pentium 200, ISA VGA), `dos_mmx233`, `dos_p2_300` and `dos_p2_450` (Intel SE440BX-2), `dos_cel533` and `dos_c3_733` (ASUS CUBX); the last four with a Cirrus Logic GD5436 PCI. `dos_p200_sf` is `dos_p200` with the softfloat FPU. |
 | `duration.py <86Box> <test>` | How long a test keeps rendering on a VM: the window must not run past it. |
 | `dossuite.sh <86Box> <out.jsonl> [runs]` | All five DOS tests. |
 | `compare.py <a.jsonl> <b.jsonl>` | Speedup per test, and whether the guest did the same work. |
+| `abtest.sh <A 86Box> <B 86Box> <outdir> [runs]` | Interleaved A/B (A B A B) over DOS tests on the Pentium 200, Pentium II 450 and Celeron 533 VMs and the synthetic guest, so steady background load cancels out. |
+| `nettest.py <86Box> <none\|slirp>` | NE2000 PCI on a network backend: the network thread's load while the VM is held, and how long 86Box takes to quit. |
 | `verify.sh <base 86Box> <new 86Box> [runs]` | What a host-side change must not change, on two builds: fputest results, synthetic guest work, Chris's benchmark score and finish time. Fails if any differs; prints both builds' speed. |
 | `guestscore.py <86Box> <test>` | Runs a DOS test to its end and prints the score the guest reports (timed by the emulated clock). |
 | `fputest.py <86Box>` | x87 differential test (`fputest.S`): 48,000 iterations of FPU arithmetic under all 8 RC/PC combinations; a hash of the stored results, independent of timing. |
@@ -158,3 +160,45 @@ block link routine (run on every block-to-block jump) and about 22% the
 shared memory access stubs, whose hottest instruction is the `readlookup2`
 lookup. VGA byte writes (`svga_write_common`) are next at about 11%, then
 REP MOVS helpers, the dispatch loop and the timers.
+
+## Windows 98 (December 2026)
+
+`win98/` drives a Windows 98 SE install through the automation socket.
+Every run boots a fresh copy of a snapshot, so runs start from the same
+disk and NVRAM. The disk, NVRAM and ROMs are not in the repository: put
+`snap.VHD` and `nvr.snap` in `$BENCH_WIN98` (default `win98/data`) and point
+`$BENCH_WIN98_ROMS` at the ROM set. `86box.cfg.template` is the snapshot's
+machine: ASUS P3B-F, Pentium II 450, 64 MB, S3 ViRGE/GX + Voodoo 2,
+AWE64 Gold, NE2000 PCI.
+
+| Tool | What it does |
+|---|---|
+| `winbench.py <86Box> [--runs N] [--window-ms N]` | Boots, starts AIDA64's System Stability Test, then times N windows of emulated time, unpaced. |
+| `compare-builds.sh <out.jsonl> name=<86Box> ...` | Quake on the Pentium 200 (x87 and softfloat) and the AIDA64 test for several builds, two passes in opposite order; `compare-summary.py` prints the table. |
+| `p95run.py <86Box> <tag> [--softfloat]` | Prime95's torture test (Small FFTs): times windows of emulated time. `p95prof.sh` profiles it with Instruments' Discarded Sampling and `sample`; `pmisym.py` groups the samples by function and instruction. |
+| `run3d.py <86Box> <tag>` | One 3DMark 99 run to its score screen. It stalls at "Processing textures" before Game 2 when started from the snapshot; cause not found. |
+| `start.sh`, `ctl.py` | Start a VM folder (`$BENCH_WIN98_VM`) with its window and drive it by hand: screenshots, keys, speed. |
+| `record.py`, `analyze.py` | While someone uses the VM: speed every 3 s and a `sample` profile every 30 s, then per-chunk speed and thread loads. |
+
+### Builds before and after the upstream merge (Apple M2)
+
+Upstream merged the two x87 commits and the rendition `poll` rename
+(86Box/86Box#10098 and #10099). Compared on 20 December 2026:
+*before* is upstream `cd7e3f5d0` (plus the `poll` rename, which the LTO
+build needs for networking), *main* is upstream `4e40cf3d0`, *all* is main
+plus the 50 µs slice and the two softfloat commits, *PGO* is *all* trained
+with `pgo-train-dos.sh` (Quake held out). Optimized builds with LTO; median
+of two passes of three runs, 20 s of emulated time each.
+
+| Test | before | main | all | all + PGO |
+|---|---|---|---|---|
+| Quake, Pentium 200, x87 | 10.38× | 12.61× (+21.5%) | 13.43× (+29.3%) | 14.28× (+37.5%) |
+| Quake, Pentium 200, softfloat | 7.60× | 7.56× (−0.5%) | 8.14× (+7.2%) | 8.09× (+6.6%) |
+| AIDA64 stability test, Windows 98, Pentium II 450 | 1.74× | 1.62× | 1.73× | 1.65× |
+
+Quake's end state differs between *before* and the rest (x87 ops that used
+to fall back to the interpreter are compiled, so cycle timing changes) and
+is identical from *main* on; under softfloat it is identical in all four.
+The AIDA64 numbers do not separate the builds: each boot lands at about
+11.0 s or about 12.2 s per window whatever the build, so two boots per
+build cannot rank them.
