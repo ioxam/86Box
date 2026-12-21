@@ -41,14 +41,15 @@ iterating) and a `full` one (the whole benchmark: for final numbers):
 | `3dmark2000` | CPU Speed | all 22 tests |
 | `finalreality` | Robots, City scene | all 8 tests |
 | `sandra` | CPU, CPU multimedia | + memory, drives |
+| `winbench` | Business Graphics WinMark 99 | + High-End Graphics WinMark 99 |
 
 Presets, each one boot:
 
 | Preset | Tests | Unpaced on the M6 | Use |
 |---|---|---|---|
 | `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
-| `light` | every test, light | ~4.5 min (719 emulated s) | a broader check |
-| `full` | every test, full | ~16.5 min (2461 emulated s) | final numbers; Prime95's full run is the FPU check |
+| `light` | every test, light | ~5.5 min (836 emulated s) | a broader check |
+| `full` | every test, full | ~17.5 min (~2640 emulated s) | final numbers; Prime95's full run is the FPU check |
 | `fpu` | `dos:light`, `superpi:full`, `prime95:full`, `cinebench:full`, `q3`, `3dmark99:light`, `3dmark2000:light` | | FPU work; with `--softfloat` |
 
 The VM uses the recompiler's x87 (host doubles), 86Box's default. `--softfloat`
@@ -141,6 +142,7 @@ typing during a run can still disturb it.
 | `3dmark99` | 3DMark 99 Max Pro, `[3dmark99] tests=all` or groups `game1,game2,cpu,fill,texture,filter,polygons,quality,bump`; 800x600 16-bit, title screens off | `3dm99_score` (3DMarks, with both game tests), `3dm99_cpu` (CPU 3DMarks), `3dm99_ms`. The per-test numbers are only in its Result Browser's grid, which AutoIt cannot read |
 | `finalreality` | Final Reality 1.01 Advanced Options, `[finalreality] tests=all` or `blur,chaos,pixel25,robots,fill,city,transfer2d,transfer3d`; once each, sound off | `fr_score` (Reality marks, with all 8), `fr_3d`, `fr_2d`, `fr_bus`, each test's raw speed (`fr_robots_fps`, `fr_fill_mpixels`, ...), `fr_ms`; `FR.TXT` (its results tabs, parsed by `scores.parse_fr`) |
 | `sandra` | SiSoft Sandra 2001 Pro batch report (`sandra /r`), `[sandra] modules=CPUBench,CPUMMBench,MemBench` (also `DriveBench`, `VideoBench`, `CDROMBench`) | this machine's line of each module (`sandra_cpu_dhrystone_alu`, `sandra_cpu_whetstone_fpu`, `sandra_memory_int_alu_ram_bandwidth`, ...) and the breakdowns, `sandra_ms`; `SANDRA.TXT` (parsed by `scores.parse_sandra`) |
+| `winbench` | WinBench 99 1.0 batch mode (`ZDBUI32 /auto=<.zdr>`), `[winbench] tests=business` or groups `business,highend,cpu,fpu,disk`; clicks through its System Configuration Problem wizard (the taskbar is always on top). Only the Graphics WinMarks are in the presets: Windows GDI drawing through the Voodoo3's 2D engine, which nothing else covers. CPUmark 99 (~6 emulated min) and FPU WinMark repeat the CPU and FPU tests; Disk WinMark measures the host's file cache | `winbench_business_graphics_winmark_99`, `winbench_high_end_graphics_winmark_99`, the High-End applications (`winbench_he_photoshop_4_0`, ...), `winbench_ms`; `WINBENCH.TXT` (its text exports, parsed by `scores.parse_winbench`) |
 | `dos` | real DOS before Windows (see below), `[dos] tests=doom,quake` or `dos:doom+quake` | `dos_<test>_fps`; `<TEST>.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |

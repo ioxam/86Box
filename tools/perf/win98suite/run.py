@@ -51,11 +51,17 @@ VARIANTS = {
     'finalreality': {'light': {'finalreality.tests': 'robots,city'}, 'full': {'finalreality.tests': 'all'}},
     'sandra': {'light': {'sandra.modules': 'CPUBench,CPUMMBench'},
                'full': {'sandra.modules': 'CPUBench,CPUMMBench,MemBench,DriveBench'}},
+    # WinBench 99's Graphics WinMarks: Windows GDI drawing through the Voodoo3's 2D
+    # engine, which nothing else covers. CPUmark 99 (~6 emulated min) and FPU
+    # WinMark repeat what the CPU and FPU tests measure; Disk WinMark measures the
+    # host's file cache.
+    'winbench': {'light': {'winbench.tests': 'business'}, 'full': {'winbench.tests': 'business,highend'}},
     # Real DOS before Windows (dos.py).
     'dos': {'light': {'dos.tests': 'doom,quake'},
             'full': {'dos.tests': 'doom,doommin,quake,quake640,pcpbench,pcpbench640,chris,chris640'}},
 }
-ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3dmark2000', 'finalreality', 'sandra']
+ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3dmark2000', 'finalreality', 'sandra',
+       'winbench']
 
 # Named sets of tests run in one boot.
 #   quick  one short test per kind of load: DOS games (real mode/DPMI), x87

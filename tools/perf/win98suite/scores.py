@@ -181,9 +181,32 @@ def parse_fr(text):
     return out
 
 
+def parse_winbench(text):
+    """WinBench 99 text exports: every line of the WEIGHTED SUITE and TEST tables
+    ("Business Graphics WinMark 99   744  Unknown  1,2", "GDI Playback/HE/FrontPage 98
+    135 ..."), as winbench_<name>. A failed test has no number and is left out."""
+    out, table = {}, False
+    for line in text.splitlines():
+        head = line.strip()
+        if head.startswith(('WEIGHTED SUITE', 'TEST ')):
+            table = True
+            continue
+        if head in ('END', 'NOTES'):
+            table = False
+            continue
+        if not table or not head:
+            continue
+        m = re.match(r'(.+?)\s{2,}([\d,]+(?:\.\d+)?)\s', line + ' ')
+        if m:
+            name = m.group(1).replace('GDI Playback/', '').replace('Processor/', '')
+            out[f'winbench_{slug(name)}'] = m.group(2).replace(',', '')
+    return out
+
+
 FILE_PARSERS = {
     'SANDRA.TXT': parse_sandra,
     'FR.TXT': parse_fr,
+    'WINBENCH.TXT': parse_winbench,
 }
 
 

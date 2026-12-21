@@ -20,8 +20,8 @@ variant), full (every benchmark, full variant: for final numbers), fpu (the
 FPU-heavy tests; with --softfloat, 86Box's softfloat FPU instead of the
 recompiler's). Runs are
 unpaced unless --mode paced: host speed is emulated time over wall time, which is
-what an A/B of builds needs. The golden image is ../../../../../golden/win98-v1
-unless --golden.
+what an A/B of builds needs. The golden image is ../../../../../golden/win98-v2
+(v1 plus WinBench 99) unless --golden.
 """
 import argparse
 import datetime
@@ -33,12 +33,12 @@ import run as runmod
 import summarize
 import w98
 
-GOLDEN = os.path.join(w98.WORKSPACE, 'golden', 'win98-v1')
+GOLDEN = os.path.join(w98.WORKSPACE, 'golden', 'win98-v2')
 BUILD = os.path.join(w98.WORKSPACE, 'build')
 REPO = os.path.join(w98.WORKSPACE, '86Box')
 
 # Results where a bigger number is better; the rest (times) smaller is better.
-HIGHER = ('fps', 'speed %', '3dm', 'sandra_', 'fr_', 'cb_', 'kpolys', 'mpixels', 'mbytes')
+HIGHER = ('fps', 'speed %', '3dm', 'sandra_', 'fr_', 'cb_', 'kpolys', 'mpixels', 'mbytes', 'winbench_')
 LOWER = ('_ms', 'wall s', '_seconds', 'rec_s')
 # Host speed: wall time and 86Box's speed over a window. Unpaced, the guest's own
 # scores are measured in emulated time, so they are not host speed: a difference
