@@ -10,6 +10,7 @@
     bench.py build perf/pgo --name pgo     worktree wt/<name> + Optimized build/<name>
     bench.py pgo integration               profile-guided build/<ref>-pgo: instrumented build,
                                            training run (light preset), merged profile, build
+    bench.py pgo integration --train full --train-softfloat fpu --build integration-pgofull
     bench.py summary runs/<folder>         mean/min/max/cv of the runs in a folder
     bench.py report runs/<compare folder> --builds base,integration   Markdown tables
 
@@ -230,8 +231,9 @@ def cmd_pgo(args):
     PGO option of perf/pgo): build/<name>-pgogen instrumented, the training preset
     on it (each 86Box writes a raw profile), llvm-profdata merge, build/<name>-pgo."""
     src = os.path.join(w98.WORKSPACE, 'wt', args.name)
-    gen, use = os.path.join(BUILD, f'{args.name}-pgogen'), os.path.join(BUILD, f'{args.name}-pgo')
-    prof = os.path.join(BUILD, f'{args.name}-pgo-profile')
+    out = args.build or f'{args.name}-pgo'
+    gen, use = os.path.join(BUILD, f'{args.name}-pgogen'), os.path.join(BUILD, out)
+    prof = os.path.join(BUILD, f'{out}-profile')
     if 'set(PGO ' not in open(os.path.join(src, 'cmake', 'CompilerFlags.cmake')).read():
         sys.exit(f'{src} has no PGO option (perf/pgo)')
     configure_build(src, gen, ['-D', 'PGO=GENERATE'])
@@ -239,12 +241,15 @@ def cmd_pgo(args):
     for f in os.listdir(prof):
         os.unlink(os.path.join(prof, f))
     os.environ['LLVM_PROFILE_FILE'] = os.path.join(prof, '%p.profraw')
-    print(f'training: {args.train} on {args.name}-pgogen ({args.rounds} round(s))')
-    out = os.path.join(w98.HERE, 'runs', f'pgo-train-{args.name}-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
-    os.makedirs(out, exist_ok=True)
-    args.test, args.mode, args.mhz, args.timeout_s, args.opt = args.train, 'unpaced', 450, None, []
+    print(f'training: {args.train}' + (f' and {args.train_softfloat} (softfloat)' if args.train_softfloat else '')
+          + f' on {args.name}-pgogen ({args.rounds} round(s))')
+    train_dir = os.path.join(w98.HERE, 'runs', f'pgo-train-{args.name}-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    os.makedirs(train_dir, exist_ok=True)
+    args.mode, args.mhz, args.timeout_s, args.opt = 'unpaced', 450, None, []
     for _ in range(args.rounds):
-        run_once(args, args.train, f'{args.name}-pgogen', out)
+        for spec, soft in [(args.train, False)] + ([(args.train_softfloat, True)] if args.train_softfloat else []):
+            args.test, args.softfloat = spec, soft
+            run_once(args, spec, f'{args.name}-pgogen', train_dir)
     del os.environ['LLVM_PROFILE_FILE']
     raws = [os.path.join(prof, f) for f in os.listdir(prof) if f.endswith('.profraw')]
     if not raws:
@@ -252,7 +257,7 @@ def cmd_pgo(args):
     data = os.path.join(prof, 'merged.profdata')
     subprocess.run(['xcrun', 'llvm-profdata', 'merge', '-o', data, *raws], check=True)
     configure_build(src, use, ['-D', f'PGO={data}'])
-    print(f'built {args.name}-pgo: {use}/src/86Box.app (profile {data}, from {len(raws)} run(s) of {args.train})')
+    print(f'built {out}: {use}/src/86Box.app (profile {data}, from {len(raws)} run(s) of {args.train})')
 
 
 def cmd_summary(args):
@@ -292,6 +297,9 @@ def main():
     p = sub.add_parser('pgo')
     p.add_argument('name', help='a worktree wt/<name> with the PGO option, e.g. integration')
     p.add_argument('--train', default='light', help='preset or tests to train on (default light)')
+    p.add_argument('--build', default=None, help='name of the build made (default <name>-pgo)')
+    p.add_argument('--train-softfloat', default=None,
+                   help='a preset also trained on with the softfloat FPU (e.g. fpu), so its code is profiled too')
     p.add_argument('--golden', default=GOLDEN)
     p.add_argument('--rounds', type=int, default=1)
     p.set_defaults(fn=cmd_pgo)
