@@ -68,16 +68,29 @@ Func Test3DMark99()
 	Local $t0 = Tick()
 	LogStep("begin", "3dmark99")
 	Local $t = TimerInit(), $done = 0
+	; The Overall Score dialog ends a run that has a 3DMark score (the game tests
+	; selected); without them 3DMark opens the Result Browser instead.
+	Local $browser = 0
 	While ProcessExists($pid) And TimerDiff($t) < $timeout * 1000
 		Local $list = WinList("3DMark 99 Max Overall Score")
 		For $i = 1 To $list[0][0]
 			If WinGetProcess($list[$i][1]) = $pid Then $done = $list[$i][1]
 		Next
 		If $done <> 0 Then ExitLoop
+		; The Result Browser is a process of its own, not 3DMark's.
+		$list = WinList("Result Browser")
+		If $list[0][0] > 0 Then $browser = $list[1][1]
+		If $browser <> 0 Then ExitLoop
 		Sleep(2000)
 	WEnd
 	LogStep("end", "3dmark99")
 	Result("3dm99_ms", Tick() - $t0)
+	If $browser <> 0 Then
+		LogStep("3dmark99", "Result Browser (no 3DMark score for these tests)")
+		ProcessClose(WinGetProcess($browser))
+		ProcessClose($pid)
+		Return
+	EndIf
 	If $done = 0 Then
 		Result("3dm99_error", "no Overall Score dialog")
 		ProcessClose($pid)
