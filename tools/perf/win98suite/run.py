@@ -94,6 +94,8 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--keep-disk', action='store_true', help="keep the run's disk copy")
     args = ap.parse_args()
+    # 86Box gets these paths as they are: relative ones would resolve against its own cwd.
+    args.out, args.golden = os.path.abspath(args.out), os.path.abspath(args.golden)
 
     binary = w98.resolve_binary(args.bin)
     manifest = json.load(open(os.path.join(args.golden, 'manifest.json')))
@@ -115,8 +117,11 @@ def main():
 
     print(f'{run_id}: booting with {binary}')
     proc, a, launched = w98.start_86box(binary, d, hold=True)
-    a.cmd(f'audio start {d}/audio')
-    a.cmd(f'record start 15000 {d}/frames')
+    for c in (f'audio start {d}/audio', f'record start 15000 {d}/frames'):
+        r = a.cmd(c)
+        if not r.get('ok'):
+            a.cmd('quit')
+            sys.exit(f'86Box refused "{c}": {r.get("error")}')
     t = time.time()
     trace, powered_off = watch(a, args.mode, args.timeout_s * 1000)
     wall = time.time() - t

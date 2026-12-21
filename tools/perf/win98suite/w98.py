@@ -50,6 +50,7 @@ def start_86box(binary, vmdir, hold=True, seed=None, log='86box.log'):
     Returns (process, Automation, time the socket appeared, in seconds since the
     epoch: start-up is done, so the guest clock has been set; held, no emulated
     time has passed yet)."""
+    vmdir = os.path.abspath(vmdir)
     # A UNIX socket path has at most 104 bytes on macOS and run folders are deeper
     # than that, so sockets live in a short folder of the workspace (BENCH_SOCKETS).
     sockdir = os.environ.get('BENCH_SOCKETS', os.path.join(WORKSPACE, '.sock'))
@@ -196,10 +197,28 @@ def read_steps(path):
 
 # --- VM folder -------------------------------------------------------------------
 
+def window_place(w=800, h=600):
+    """Where the 86Box window opens: 'x, y, w, h' in screen points (86Box's
+    remembered position, so its code is not involved). BENCH_WINDOW='x,y' sets it;
+    by default the top right corner of the desktop, below the menu bar."""
+    env = os.environ.get('BENCH_WINDOW')
+    if env:
+        x, y = (int(v) for v in env.split(','))
+        return f'{x}, {y}, {w}, {h}'
+    r = subprocess.run(['osascript', '-e', 'tell application "Finder" to get bounds of window of desktop'],
+                       capture_output=True, text=True)
+    try:
+        width = int(r.stdout.split(',')[2])
+    except (IndexError, ValueError):
+        width = 1920
+    return f'{max(0, width - w)}, 30, {w}, {h}'
+
+
 def render_cfg(dest, cpu_speed=450000000, cpu_multi='4.5'):
     with open(os.path.join(HERE, '86box.cfg.template')) as f:
         text = f.read()
     text = text.replace('@CPU_SPEED@', str(cpu_speed)).replace('@CPU_MULTI@', str(cpu_multi))
+    text = text.replace('@WINDOW@', window_place())
     with open(dest, 'w') as f:
         f.write(text)
 

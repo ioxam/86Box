@@ -1,5 +1,6 @@
 [General]
 vid_renderer = qt_software
+window_remember = 1
 emu_build_dynarec_type = new
 
 [Machine]
@@ -58,3 +59,6 @@ cdrom_01_speed = 32
 fdd_01_type = 35_2hd
 fdd_02_type = none
 fdd_host_buffering = 1
+
+[Monitor #1]
+window_coordinates = @WINDOW@

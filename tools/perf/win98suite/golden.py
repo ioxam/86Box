@@ -103,6 +103,7 @@ def main():
     ap.add_argument('--bin', default='integration')
     ap.add_argument('--timeout-s', type=int, default=600, help='emulated seconds for the prep boot')
     args = ap.parse_args()
+    args.out = os.path.abspath(args.out)
 
     binary = w98.resolve_binary(args.bin)
     if os.path.exists(args.out):
