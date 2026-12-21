@@ -64,6 +64,9 @@ ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3d
 #   light  every benchmark, light variant
 #   full   every benchmark, full variant, for final numbers
 PRESETS = {
+    # The FPU-heavy tests, for the softfloat FPU (--softfloat) and FPU work.
+    'fpu': {'test': 'dos:light,superpi:full,prime95:full,cinebench:full,q3,3dmark99:light,3dmark2000:light',
+            'settle_s': 10},
     'quick': {'test': 'dos:light,superpi:light,prime95:light,q3,3dmark2000:light', 'settle_s': 10},
     'light': {'test': ','.join(f'{t}:light' for t in ALL), 'settle_s': 10},
     'full': {'test': ','.join(f'{t}:full' for t in ALL), 'settle_s': 20},
@@ -166,6 +169,7 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--keep-disk', action='store_true', help="keep the run's disk copy")
     ap.add_argument('--frame-ms', type=int, default=5000, help='emulated ms between recorded frames')
+    ap.add_argument('--softfloat', action='store_true', help="86Box's softfloat FPU (fpu_softfloat = 1)")
     args = ap.parse_args()
     # 86Box gets these paths as they are: relative ones would resolve against its own cwd.
     args.out, args.golden = os.path.abspath(args.out), os.path.abspath(args.golden)
@@ -180,13 +184,14 @@ def main():
         args.settle_s = preset.get('settle_s', 20)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     tag = args.tag or (args.bin if os.sep not in args.bin else 'custom')
-    run_id = f'{stamp}-{name}-{tag}-{args.mode}-{args.mhz}'
+    run_id = f'{stamp}-{name}-{tag}-{args.mode}-{args.mhz}' + ('-softfloat' if args.softfloat else '')
     d = os.path.join(args.out, run_id)
     os.makedirs(os.path.join(d, 'frames'))
     os.makedirs(os.path.join(d, 'audio'))
 
     w98.clone_vm(args.golden, d)
-    w98.render_cfg(os.path.join(d, '86box.cfg'), cpu_speed=args.mhz * 1000000, cpu_multi=CLOCKS[args.mhz])
+    w98.render_cfg(os.path.join(d, '86box.cfg'), cpu_speed=args.mhz * 1000000, cpu_multi=CLOCKS[args.mhz],
+                   softfloat=args.softfloat)
     img = w98.partition(os.path.join(d, 'hd1.vhd'))
     # The golden image holds the prep settings; the runner and tests come from this
     # checkout, so a new or fixed test needs no new golden image.
@@ -256,6 +261,7 @@ def main():
 
     run = {
         'id': run_id, 'test': args.test, 'tests': tests, 'mode': args.mode, 'mhz': args.mhz, 'options': opts,
+        'fpu': 'softfloat' if args.softfloat else 'dynarec',
         'ok': powered_off and got and not any(k.endswith('error') for k in result),
         'powered_off': powered_off, 'results_found': got,
         'result': result, 'windows': windows, 'ocr': ocr_text,

@@ -23,6 +23,7 @@ python3 bench.py build perf/pgo --name pgo             # worktree wt/pgo + build
 python3 bench.py summary runs/<folder>
 python3 bench.py report runs/<compare folder> --builds base,integration   # Markdown tables
 python3 bench.py pgo integration       # profile-guided build/integration-pgo, trained on light
+python3 bench.py compare fpu --softfloat --builds base,softfloat   # the softfloat FPU
 ```
 
 Every benchmark has a `light` variant (the same kind of load, less repetition: for
@@ -48,6 +49,13 @@ Presets, each one boot:
 | `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
 | `light` | every test, light | ~4.5 min (719 emulated s) | a broader check |
 | `full` | every test, full | ~16.5 min (2461 emulated s) | final numbers; Prime95's full run is the FPU check |
+| `fpu` | `dos:light`, `superpi:full`, `prime95:full`, `cinebench:full`, `q3`, `3dmark99:light`, `3dmark2000:light` | | FPU work; with `--softfloat` |
+
+The VM uses the recompiler's x87 (host doubles), 86Box's default. `--softfloat`
+(on `run`, `compare` or run.py) sets `fpu_softfloat = 1` in the run's config for
+86Box's softfloat x87, which is exact and much slower: the one the softfloat work
+(`fpu/softfloat`) speeds up. run.json records it as `fpu`, and summaries keep
+the two apart.
 
 `compare` runs the builds in turn (A B C A B C ...) and prints each result and
 each test window's speed for every build, with the difference from the first;

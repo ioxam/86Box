@@ -15,7 +15,9 @@
 
 Presets (run.py PRESETS): quick (one short test per kind of load, ~2 min a run
 unpaced: for checking a change while iterating), light (every benchmark, light
-variant), full (every benchmark, full variant: for final numbers). Runs are
+variant), full (every benchmark, full variant: for final numbers), fpu (the
+FPU-heavy tests; with --softfloat, 86Box's softfloat FPU instead of the
+recompiler's). Runs are
 unpaced unless --mode paced: host speed is emulated time over wall time, which is
 what an A/B of builds needs. The golden image is ../../../../../golden/win98-v1
 unless --golden.
@@ -43,7 +45,7 @@ LOWER = ('_ms', 'wall s', '_seconds', 'rec_s')
 HOST = ('wall s', 'speed %')
 
 # Emulated seconds before a run is given up, by preset.
-TIMEOUT = {'quick': 1200, 'light': 3000, 'full': 7200}
+TIMEOUT = {'quick': 1200, 'light': 3000, 'full': 7200, 'fpu': 4000}
 
 
 def builds():
@@ -57,6 +59,8 @@ def run_once(args, test, build, out):
            '--timeout-s', str(args.timeout_s or TIMEOUT.get(test, 3600))]
     for o in args.opt:
         cmd += ['--opt', o]
+    if getattr(args, 'softfloat', False):
+        cmd += ['--softfloat']
     t = datetime.datetime.now()
     r = subprocess.run(cmd, capture_output=True, text=True)
     lines = r.stdout.strip().splitlines()
@@ -270,6 +274,7 @@ def main():
         p.add_argument('--timeout-s', type=int, default=None, help='emulated seconds; default by preset')
         p.add_argument('--opt', action='append', default=[], help='section.key=value for JOB.INI')
         p.add_argument('--out', default=None)
+        p.add_argument('--softfloat', action='store_true', help="86Box's softfloat FPU")
 
     p = sub.add_parser('run')
     common(p)

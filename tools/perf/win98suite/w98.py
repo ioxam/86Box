@@ -257,10 +257,12 @@ def window_place(w=800, h=600):
     return f'{max(0, width - w)}, 30, {w}, {h}'
 
 
-def render_cfg(dest, cpu_speed=450000000, cpu_multi='4.5'):
+def render_cfg(dest, cpu_speed=450000000, cpu_multi='4.5', softfloat=False):
     with open(os.path.join(HERE, '86box.cfg.template')) as f:
         text = f.read()
     text = text.replace('@CPU_SPEED@', str(cpu_speed)).replace('@CPU_MULTI@', str(cpu_multi))
+    if softfloat:  # 86Box's softfloat x87 instead of the recompiler's host-double one
+        text = text.replace('fpu_type = internal\n', 'fpu_type = internal\nfpu_softfloat = 1\n')
     text = text.replace('@WINDOW@', window_place())
     with open(dest, 'w') as f:
         f.write(text)

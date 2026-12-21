@@ -44,7 +44,7 @@ def summarize(runs):
         b = r.get('build') or {}
         parts = b.get('binary', '').split(os.sep)
         name = b.get('name') or (parts[parts.index('src') - 1] if 'src' in parts else b.get('commit', '?'))
-        key = (r['test'], name, r['mode'], r['mhz'])
+        key = (r['test'] + ('+softfloat' if r.get('fpu') == 'softfloat' else ''), name, r['mode'], r['mhz'])
         groups.setdefault(key, []).append(r)
     out = []
     for (test, build, mode, mhz), rs in sorted(groups.items()):
