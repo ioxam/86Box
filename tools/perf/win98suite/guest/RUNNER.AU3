@@ -1,0 +1,93 @@
+; C:\BENCH\RUNNER.AU3 - the Windows 98 bench runner (AutoIt 3.2.12.1).
+;
+; Started at logon by BENCH.AU3 in the StartUp folder. With no C:\BENCH\JOB.INI it
+; does nothing, so the golden image boots to an idle desktop. With one, it renames
+; it to JOB.RUN (a reboot never repeats a job), waits for the boot to settle, runs
+; the test it names, writes C:\BENCH\RESULTS and powers Windows off.
+;
+; The host only writes JOB.INI into the run's disk copy before boot and reads
+; RESULTS after power-off; nothing passes between them while the guest runs.
+;
+; RESULTS\STEPS.TXT  one line per step: tick ms <TAB> clock <TAB> event <TAB> detail
+;                    (tick = GetTickCount; clock = the guest's local time, which runs
+;                    on emulated time when 86Box's time sync is off)
+; RESULTS\RESULT.INI [result] key=value for every score and error
+
+#include "C:\BENCH\TESTS\PREP.AU3"
+#include "C:\BENCH\TESTS\IDLE.AU3"
+#include "C:\BENCH\TESTS\Q3.AU3"
+
+Opt("TrayIconHide", 1)
+Opt("WinTitleMatchMode", 2)
+
+Global Const $BENCH = "C:\BENCH"
+Global Const $RES = $BENCH & "\RESULTS"
+Global Const $JOBFILE = $BENCH & "\JOB.INI"
+Global Const $JOB = $BENCH & "\JOB.RUN"
+
+If Not FileExists($JOBFILE) Then Exit
+FileMove($JOBFILE, $JOB, 1)
+DirCreate($RES)
+
+LogStep("runner", "start autoit=" & @AutoItVersion & " os=" & @OSVersion)
+Global $test = IniRead($JOB, "job", "test", "")
+Global $settle = Number(IniRead($JOB, "job", "settle_s", "20"))
+Global $poweroff = Number(IniRead($JOB, "job", "poweroff", "1"))
+FileCopy($JOB, $RES & "\JOB.INI", 1)
+
+; Let the boot finish (disk cache, tray icons, drivers) before measuring anything.
+LogStep("settle", $settle & " s")
+Sleep($settle * 1000)
+
+LogStep("test", $test)
+Switch $test
+	Case "prep"
+		TestPrep()
+	Case "idle"
+		TestIdle()
+	Case "q3"
+		TestQ3()
+	Case Else
+		Result("error", "unknown test '" & $test & "'")
+EndSwitch
+
+LogStep("runner", "end")
+FileMove($JOB, $BENCH & "\JOB.DONE", 1)
+If $poweroff Then
+	LogStep("poweroff", "")
+	Shutdown(9) ; 1 = shut down + 8 = power off
+EndIf
+
+; ---------------------------------------------------------------------------
+
+Func Tick()
+	Local $r = DllCall("kernel32.dll", "dword", "GetTickCount")
+	If @error Then Return -1
+	Return $r[0]
+EndFunc
+
+; Local time with milliseconds from GetLocalTime (AutoIt 3.2.12 has no @MSEC).
+Func Clock()
+	Local $st = DllStructCreate("ushort[8]")
+	DllCall("kernel32.dll", "none", "GetLocalTime", "ptr", DllStructGetPtr($st))
+	Return StringFormat("%04d-%02d-%02d %02d:%02d:%02d.%03d", DllStructGetData($st, 1, 1), DllStructGetData($st, 1, 2), _
+			DllStructGetData($st, 1, 4), DllStructGetData($st, 1, 5), DllStructGetData($st, 1, 6), _
+			DllStructGetData($st, 1, 7), DllStructGetData($st, 1, 8))
+EndFunc
+
+; Append one line and close the file, so a hang loses at most the line in progress.
+Func LogStep($event, $detail)
+	Local $h = FileOpen($RES & "\STEPS.TXT", 1)
+	FileWriteLine($h, Tick() & @TAB & Clock() & @TAB & $event & @TAB & $detail)
+	FileClose($h)
+EndFunc
+
+Func Result($key, $value)
+	IniWrite($RES & "\RESULT.INI", "result", $key, $value)
+	LogStep("result", $key & "=" & $value)
+EndFunc
+
+; A job option: [section] key in JOB.RUN, or the default.
+Func JobOpt($section, $key, $default)
+	Return IniRead($JOB, $section, $key, $default)
+EndFunc

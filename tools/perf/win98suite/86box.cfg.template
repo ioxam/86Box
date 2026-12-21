@@ -1,0 +1,60 @@
+[General]
+vid_renderer = qt_software
+emu_build_dynarec_type = new
+
+[Machine]
+machine = p3bf
+cpu_family = pentium2_deschutes
+cpu_speed = @CPU_SPEED@
+cpu_multi = @CPU_MULTI@
+cpu_use_dynarec = 1
+fpu_type = internal
+mem_size = 262144
+
+[Video]
+gfxcard = voodoo3_3500_agp
+
+[3dfx Voodoo3 3500 AGP]
+bios = voodoo3_3500_si_agp
+render_threads = 2
+recompiler = 1
+
+[Input devices]
+keyboard_type = keyboard_ps2
+mouse_type = ps2
+tablet_type = none
+
+[PS/2 Mouse]
+buttons = 4
+
+[Sound]
+sndcard = sbawe64_gold
+fm_driver = nuked
+
+[Network]
+net_01_card = ne2kpci
+net_01_link = 0
+net_01_net_type = slirp
+net_02_link = 0
+net_03_link = 0
+net_04_link = 0
+
+[Realtek RTL8029AS #1]
+mac = 03:e2:7b
+
+[Storage controllers]
+hdc_1 = none
+
+[Hard disks]
+hdd_01_fn = hd1.vhd
+hdd_01_ide_channel = 0:1
+hdd_01_parameters = 63, 16, 16644, 0, ide
+hdd_01_speed = ramdisk
+
+[Floppy and CD-ROM drives]
+cdrom_01_ide_channel = 0:0
+cdrom_01_parameters = 1, atapi
+cdrom_01_speed = 32
+fdd_01_type = 35_2hd
+fdd_02_type = none
+fdd_host_buffering = 1
