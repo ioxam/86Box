@@ -170,6 +170,30 @@ def guest_ms(clock, epoch):
     return round((t - epoch) * 1000)
 
 
+
+def bg_wav(seconds=600, rate=44100):
+    """A deterministic 16-bit stereo 44.1 kHz PCM WAV (chords, a bass line, a little noise)
+    for [bgaudio] wav=1: the guest plays it while the tests run. Cached next to this file."""
+    import math, random, struct, wave
+    path = os.path.join(w98.HERE, '.bg.wav')
+    if not os.path.exists(path):
+        rnd, notes = random.Random(1), [220.0, 246.9, 261.6, 293.7, 329.6, 349.2, 392.0]
+        with wave.open(path, 'wb') as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            for sec in range(seconds):
+                a, b = notes[sec % 7], notes[(sec * 3 + 2) % 7]
+                frames = bytearray()
+                for i in range(rate):
+                    t = sec + i / rate
+                    v = 0.3 * math.sin(2 * math.pi * a * t) + 0.2 * math.sin(2 * math.pi * b * 1.5 * t)
+                    v += 0.2 * math.sin(2 * math.pi * a / 4 * t) + 0.03 * (rnd.random() - 0.5)
+                    l, r = int(12000 * v), int(12000 * (v * 0.8 + 0.1 * math.sin(2 * math.pi * 3 * t)))
+                    frames += struct.pack('<hh', l, r)
+                w.writeframes(bytes(frames))
+    return open(path, 'rb').read()
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('golden')
@@ -227,6 +251,8 @@ def main():
         dos.prepare(img, dos_tests)
     if not guest_tests:
         guest_tests, opts = ['idle'], {**opts, 'idle.seconds': '1'}
+    if opts.get('bgaudio.wav') == '1':
+        w98.put_bytes(img, bg_wav(), '::/BENCH/BG.WAV')
     w98.put_text(img, w98.job_ini(','.join(guest_tests), settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
 
     print(f'{run_id}: booting with {binary}')

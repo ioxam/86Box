@@ -229,3 +229,10 @@ Unpaced, the guest's own score drops from 58 to 47 fps: the Voodoo3 renders on
 host threads that run on wall time, so when the emulated CPU runs ahead of real
 time the guest waits longer, in emulated time, for the card. Guest scores are
 only comparable between runs of the same mode.
+
+### Background audio (`--opt bgaudio.wav=1`)
+Winamp 2.76 (in the golden image) plays a generated 10-minute 44.1 kHz stereo WAV (`.bg.wav`, made once by
+`run.bg_wav()`, copied to `C:\BENCH\BG.WAV`) minimized and on repeat from after the settle to the end of the job,
+through the SB AWE64. Like the Mac mini M6 review's Cinebench + Winamp check: in a paced run, any 0.25 s window below
+100% speed is where sound would drop out. Example:
+`python3 bench.py compare cinebench:light --builds X --mhz 600 --mode paced --opt bgaudio.wav=1`.
