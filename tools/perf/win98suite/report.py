@@ -30,12 +30,14 @@ REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 WORKSPACE = os.path.normpath(os.path.join(REPO, '..', '..'))
 
 
-def commit(build):
-    """The commit a build was made from: its worktree wt/<name>, or for a PGO build
-    (<name>-pgo, <name>-pgofull, ...) that of wt/<name>."""
+def commit(build, measured):
+    """The commit a build's runs were made from (run.json build.commit), with its
+    subject; else its worktree's (wt/<name>, or wt/<name> for a PGO build
+    <name>-pgo, <name>-pgofull, ...) for a build without runs."""
     wt = os.path.join(WORKSPACE, 'wt', re.sub(r'-pgo\w*$', '', build))
-    r = subprocess.run(['git', '-C', wt, 'log', '-1', '--format=%h %s'], capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ''
+    rev = measured.get(build, 'HEAD')
+    r = subprocess.run(['git', '-C', wt, 'log', '-1', '--format=%h %s', rev], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else rev
 
 
 def load(dirs):
@@ -58,13 +60,17 @@ def main():
     args = ap.parse_args()
     builds = args.builds.split(',')
     default_ref = args.ref or builds[0]
-    windows, scores, inputs = [], [], []
+    windows, scores, inputs, measured = [], [], [], {}
     for spec in args.sets:
         label, folders = spec.split('=', 1)
         label, _, ref = label.partition('@')
         ref = ref or default_ref
         by, paths = load([os.path.abspath(f) for f in folders.split(',')])
         inputs += [os.path.relpath(p, HERE) for p in paths]
+        for p in paths:
+            built = json.load(open(os.path.join(p, 'run.json'))).get('build') or {}
+            if built.get('name') and built.get('commit'):
+                measured.setdefault(built['name'], built['commit'])
         if ref not in by:
             sys.exit(f'{label}: no runs of {ref}')
         base = by[ref]['metrics']
@@ -96,7 +102,7 @@ def main():
                     'vs_ref_pct': round(100 * (s['mean'] / r['mean'] - 1), 2) if r and r['mean'] else None,
                 })
     what = dict(w.split('=', 1) for w in args.what)
-    rows_b = [{'build': b, 'commit': commit(b), 'what': what.get(b, ''), 'reference': b == default_ref} for b in builds]
+    rows_b = [{'build': b, 'commit': commit(b, measured), 'what': what.get(b, ''), 'reference': b == default_ref} for b in builds]
     code = open(os.path.abspath(__file__)).read()
     meta = [{'label': 'report.py', 'value': code, 'type': 'code', 'lang': 'python'},
             {'label': 'Command', 'value': ' '.join(['python3', 'report.py'] + sys.argv[1:])},
