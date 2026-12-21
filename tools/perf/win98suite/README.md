@@ -108,7 +108,7 @@ python3 run.py <golden folder> <test> [--bin integration] [--mode paced|unpaced]
 - `unpaced`: fast forward (`ff on`), as fast as the host goes; the speed
   (emulated ms over wall ms, sampled every 0.25 s) is the host's headroom. For
   comparing builds.
-- `--mhz`: 350, 400 or 450 on any build; 500 to 800 in 50 MHz steps on a build
+- `--mhz`: 350, 400 or 450 on any build; 500 to 1200 in 50 MHz steps on a build
   with `perf/deschutes-ladder` (overclocked Deschutes entries). The run stops
   if 86Box runs another speed than asked.
 

@@ -32,9 +32,8 @@ import w98
 
 # Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
 # Pentium II Deschutes on the P3B-F's 100 MHz bus: MHz -> multiplier. 500 and up are
-# the overclocked entries of perf/deschutes-ladder; other builds don't have them.
-CLOCKS = {350: '3.5', 400: '4', 450: '4.5', 500: '5', 550: '5.5', 600: '6', 650: '6.5', 700: '7',
-          750: '7.5', 800: '8'}
+# (multiplier up to 12.0) the overclocked entries of perf/deschutes-ladder; other builds don't have them.
+CLOCKS = {m: f'{m / 100:g}' for m in range(350, 1201, 50)}  # 350..450 stock; 500..1200 the ladder
 
 # Each test's light and full variants ("<test>:light", "<test>:full"): the options
 # they set. light keeps the kind of load and drops repetition, for iterating; full
