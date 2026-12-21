@@ -117,7 +117,7 @@ Each run folder has `run.json` (scores, every guest step in emulated time, speed
 over each test's begin..end window: its wall time interpolated at both ends,
 emulated over wall as `speed %`, and the spread of the 0.25 s samples, build commit, golden SHA-256, host), the
 runner's `results/`, a frame every 5 emulated seconds in `frames/`, and the
-sound streams in `audio/`. The disk copy is deleted unless `--keep-disk`.
+sound streams in `audio/` only with `--audio` (about 2 GB per hour of run). The disk copy is deleted unless `--keep-disk`.
 
 Guest step times come from the guest clock. With time sync on, 86Box sets the
 RTC from the host clock whenever emulation resumes (`src/runctl.c`), so a run is

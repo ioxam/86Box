@@ -184,6 +184,8 @@ def main():
     ap.add_argument('--out', default=os.path.join(w98.HERE, 'runs'))
     ap.add_argument('--tag', default='')
     ap.add_argument('--keep-disk', action='store_true', help="keep the run's disk copy")
+    ap.add_argument('--audio', action='store_true',
+                    help='record the sound cards to WAV files in audio/ (diagnostics only; about 2 GB per hour)')
     ap.add_argument('--frame-ms', type=int, default=5000, help='emulated ms between recorded frames')
     ap.add_argument('--softfloat', action='store_true', help="86Box's softfloat FPU (fpu_softfloat = 1)")
     args = ap.parse_args()
@@ -203,7 +205,8 @@ def main():
     run_id = f'{stamp}-{name}-{tag}-{args.mode}-{args.mhz}' + ('-softfloat' if args.softfloat else '')
     d = os.path.join(args.out, run_id)
     os.makedirs(os.path.join(d, 'frames'))
-    os.makedirs(os.path.join(d, 'audio'))
+    if args.audio:
+        os.makedirs(os.path.join(d, 'audio'))
 
     w98.clone_vm(args.golden, d)
     w98.render_cfg(os.path.join(d, '86box.cfg'), cpu_speed=args.mhz * 1000000, cpu_multi=CLOCKS[args.mhz],
@@ -234,7 +237,7 @@ def main():
     if hz != args.mhz * 1000000:
         a.cmd('quit')
         sys.exit(f'{binary} runs the CPU at {hz} Hz, not {args.mhz} MHz: this build lacks that clock')
-    for c in (f'audio start {d}/audio', f'record start {args.frame_ms} {d}/frames'):
+    for c in ([f'audio start {d}/audio'] if args.audio else []) + [f'record start {args.frame_ms} {d}/frames']:
         r = a.cmd(c)
         if not r.get('ok'):
             a.cmd('quit')
