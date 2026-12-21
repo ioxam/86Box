@@ -26,10 +26,18 @@ import statistics
 import sys
 import time
 
+import scores
 import w98
 
 # Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
 CLOCKS = {350: '3.5', 400: '4', 450: '4.5'}
+
+# Named sets of tests run in one boot. quick: about a minute per build unpaced, for
+# checking a change while iterating; full: the long runs, for final numbers.
+PRESETS = {
+    'quick': {'test': 'superpi,q3', 'opts': {'superpi.digits': '256K'}, 'settle_s': 10},
+    'full': {'test': 'superpi,prime95,cinebench,q3,unreal', 'opts': {'superpi.digits': '1M'}, 'settle_s': 20},
+}
 
 
 def watch(a, mode, timeout_ms):
@@ -83,26 +91,32 @@ def guest_ms(clock, launched):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('golden')
-    ap.add_argument('test')
+    ap.add_argument('test', help='a test, tests separated by commas, or a preset: ' + ', '.join(PRESETS))
     ap.add_argument('--bin', default='integration')
     ap.add_argument('--mode', choices=['paced', 'unpaced'], default='paced')
     ap.add_argument('--opt', action='append', default=[], help='section.key=value for JOB.INI')
-    ap.add_argument('--settle-s', type=int, default=20)
+    ap.add_argument('--settle-s', type=int, default=None, help='default 20, or the preset\'s')
     ap.add_argument('--mhz', type=int, default=450, choices=sorted(CLOCKS))
     ap.add_argument('--timeout-s', type=int, default=1800, help='emulated seconds before giving up')
     ap.add_argument('--out', default=os.path.join(w98.HERE, 'runs'))
     ap.add_argument('--tag', default='')
     ap.add_argument('--keep-disk', action='store_true', help="keep the run's disk copy")
+    ap.add_argument('--frame-ms', type=int, default=5000, help='emulated ms between recorded frames')
     args = ap.parse_args()
     # 86Box gets these paths as they are: relative ones would resolve against its own cwd.
     args.out, args.golden = os.path.abspath(args.out), os.path.abspath(args.golden)
 
     binary = w98.resolve_binary(args.bin)
     manifest = json.load(open(os.path.join(args.golden, 'manifest.json')))
-    opts = dict(o.split('=', 1) for o in args.opt)
+    preset = PRESETS.get(args.test, {})
+    name = args.test.replace(',', '+')
+    tests = preset.get('test', args.test)
+    opts = {**preset.get('opts', {}), **dict(o.split('=', 1) for o in args.opt)}
+    if args.settle_s is None:
+        args.settle_s = preset.get('settle_s', 20)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     tag = args.tag or (args.bin if os.sep not in args.bin else 'custom')
-    run_id = f'{stamp}-{args.test}-{tag}-{args.mode}-{args.mhz}'
+    run_id = f'{stamp}-{name}-{tag}-{args.mode}-{args.mhz}'
     d = os.path.join(args.out, run_id)
     os.makedirs(os.path.join(d, 'frames'))
     os.makedirs(os.path.join(d, 'audio'))
@@ -113,11 +127,11 @@ def main():
     # The golden image holds the prep settings; the runner and tests come from this
     # checkout, so a new or fixed test needs no new golden image.
     w98.install_guest(img)
-    w98.put_text(img, w98.job_ini(args.test, settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
+    w98.put_text(img, w98.job_ini(tests, settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
 
     print(f'{run_id}: booting with {binary}')
     proc, a, launched = w98.start_86box(binary, d, hold=True)
-    for c in (f'audio start {d}/audio', f'record start 15000 {d}/frames'):
+    for c in (f'audio start {d}/audio', f'record start {args.frame_ms} {d}/frames'):
         r = a.cmd(c)
         if not r.get('ok'):
             a.cmd('quit')
@@ -139,6 +153,11 @@ def main():
     for s in steps:
         s['emulated_ms'] = guest_ms(s['clock'], launched)
 
+    # Scores only shown on screen: OCR of the frames in the guest's show windows.
+    ocr_text, ocr_results = scores.read(d, steps)
+    for k, v in ocr_results.items():
+        result.setdefault(k, v)
+
     windows = {}
     begins = {}
     for s in steps:
@@ -148,10 +167,10 @@ def main():
             windows[s['detail']] = window_stats(trace, begins[s['detail']], s['emulated_ms'])
 
     run = {
-        'id': run_id, 'test': args.test, 'mode': args.mode, 'mhz': args.mhz, 'options': opts,
+        'id': run_id, 'test': args.test, 'tests': tests, 'mode': args.mode, 'mhz': args.mhz, 'options': opts,
         'ok': powered_off and got and not any(k.endswith('error') for k in result),
         'powered_off': powered_off, 'results_found': got,
-        'result': result, 'windows': windows,
+        'result': result, 'windows': windows, 'ocr': ocr_text,
         'emulated_s': round(trace[-1][1] / 1000, 1) if trace else 0, 'wall_s': round(wall, 1),
         'build': w98.build_info(binary), 'golden': {'path': os.path.abspath(args.golden), 'sha256': manifest['sha256']},
         'guest': w98.guest_info(), 'host': w98.host_info(), 'launched': launched,

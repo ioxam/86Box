@@ -19,6 +19,8 @@
 #include "C:\BENCH\TESTS\EXPLORE.AU3"
 #include "C:\BENCH\TESTS\SUPERPI.AU3"
 #include "C:\BENCH\TESTS\PRIME95.AU3"
+#include "C:\BENCH\TESTS\UNREAL.AU3"
+#include "C:\BENCH\TESTS\CINEBENCH.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -42,23 +44,14 @@ FileCopy($JOB, $RES & "\JOB.INI", 1)
 LogStep("settle", $settle & " s")
 Sleep($settle * 1000)
 
-LogStep("test", $test)
-Switch $test
-	Case "prep"
-		TestPrep()
-	Case "idle"
-		TestIdle()
-	Case "q3"
-		TestQ3()
-	Case "explore"
-		TestExplore()
-	Case "superpi"
-		TestSuperPI()
-	Case "prime95"
-		TestPrime95()
-	Case Else
-		Result("error", "unknown test '" & $test & "'")
-EndSwitch
+; [job] test is one test or several separated by commas, run in that order in this
+; boot with [job] gap_s (default 5) between them.
+Global $tests = StringSplit($test, ",")
+Global $gap = Number(IniRead($JOB, "job", "gap_s", "5"))
+For $ti = 1 To $tests[0]
+	If $ti > 1 Then Sleep($gap * 1000)
+	RunTest(StringStripWS($tests[$ti], 3))
+Next
 
 LogStep("runner", "end")
 FileMove($JOB, $BENCH & "\JOB.DONE", 1)
@@ -106,4 +99,28 @@ Func ClassOf($h)
 	Local $r = DllCall("user32.dll", "int", "GetClassNameA", "hwnd", $h, "str", "", "int", 256)
 	If @error Then Return "?"
 	Return $r[2]
+EndFunc
+
+Func RunTest($name)
+	LogStep("test", $name)
+	Switch $name
+		Case "prep"
+			TestPrep()
+		Case "idle"
+			TestIdle()
+		Case "q3"
+			TestQ3()
+		Case "explore"
+			TestExplore()
+		Case "superpi"
+			TestSuperPI()
+		Case "prime95"
+			TestPrime95()
+		Case "unreal"
+			TestUnreal()
+		Case "cinebench"
+			TestCinebench()
+		Case Else
+			Result("error", "unknown test '" & $name & "'")
+	EndSwitch
 EndFunc

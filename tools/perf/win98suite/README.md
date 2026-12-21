@@ -60,6 +60,36 @@ Guest step times come from the guest clock: 86Box sets it from the host clock at
 start-up (time sync on) and it then runs on emulated time, so its distance from
 the launch time is emulated time, to about a second.
 
+## Iterating: quick, full and A/B
+
+A test name can be a single test, several separated by commas (run in that order
+in one boot), or a preset:
+
+| Preset | Tests | Unpaced on the M6 | Use |
+|---|---|---|---|
+| `quick` | `superpi` 256K, `q3` | ~47 s a run | checking a change while iterating |
+| `full` | `superpi` 1M, `prime95`, `cinebench`, `q3`, `unreal` | ~8 min a run | final numbers |
+
+```
+python3 ab.py <golden> [--a base] [--b integration] [--test quick] [--rounds 2]
+```
+
+runs the test on A and B in turn (A B A B ...) and prints each result and test
+window's speed for both, with B's difference from A; differences inside the runs'
+spread are not marked. Unpaced, only wall time and speed % are host speed: the
+guest's own scores see emulated time (Quake III's fps even drops when the host
+runs ahead of the Voodoo threads), so a difference there is marked "changed" (the
+guest behaved differently), not better or worse. Quick, 2 rounds: about 3.5 min.
+
+## The 86Box window
+
+It opens at the top right of the desktop (86Box's own remembered position in the
+run's config; `BENCH_WINDOW=x,y` moves it). 86Box takes the keyboard focus when
+its window opens, and keys typed then reach the guest: at power-on the BIOS stops
+on "Keyboard error". So the guest starts held and the runner gives the focus back
+to the app that had it before releasing the guest. Clicking into the window and
+typing during a run can still disturb it.
+
 ## Tests
 
 | Test | What it runs | Results |
@@ -67,14 +97,25 @@ the launch time is emulated time, to about a second.
 | `q3` | Quake III Arena 1.32 `timedemo` (`[q3] demo=four`) | `q3_frames`, `q3_seconds`, `q3_fps`; `Q3CONSOLE.LOG`, `Q3CONFIG.CFG` |
 | `superpi` | Super PI 1.1e, `[superpi] digits=1M` (16K..32M) | `superpi_ms` (guest GetTickCount, start to finish), `superpi_rec_s` (Super PI's own, whole seconds); `PI_REC.TXT` |
 | `prime95` | Prime95 24.14 Options > Benchmark: FFTs 512K..4096K, trial factoring 58..67 bits (x87) | `p95_fft_<size>_ms`, `p95_tf_<bits>_ms` (Prime95's RDTSC times), `p95_fft_sum_ms`, `p95_ms`; `P95RESULTS.TXT` |
+| `cinebench` | Cinebench 2000 `[cinebench] tests=raytracing,shading_c4d` (and `shading_gl`), clicked at fixed points of its window | `cb_<test>` (CB, from its Result To Clipboard report), `cb_<test>_ms`; `CINEBENCH.TXT` |
+| `unreal` | Unreal 226 (Glide) `timedemo 1 0 <cycles>` on the intro flyby, typed on its command line | `unreal_c<n>_fps`, `_frames`, `_seconds` per cycle, `unreal_fps`; `UNREAL.LOG` |
 | `idle` | the desktop for `[idle] seconds` | — |
-| `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; with `menu=A\|B` picks that menu path and logs again | steps only: for writing new tests |
+| `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |
 | `prep` | the golden image's one-time settings (golden.py only) | `prep=done` |
 
 A new test is `guest/TESTS/<NAME>.AU3` with a `Test<Name>()` function, plus an
-`#include` and a `Case` in `guest/RUNNER.AU3`. run.py copies `guest/` from the
+`#include` and a `Case` in `RunTest` in `guest/RUNNER.AU3`. run.py copies `guest/` from the
 checkout into every run's disk copy (run.json records its hash and the suite
 commit), so only a change to the prep settings needs a new golden image.
+
+## Scores on the screen
+
+For programs that only show their score, a test brackets the score screen with
+`show <name>` / `hide <name>` steps (held for over two frame intervals; frames are
+recorded every 5 emulated seconds, `--frame-ms`). After the run `scores.py` reads
+the last frame in each window with `ocr.swift` (macOS Vision; built into
+`build/tools/ocr` on first use) and `scores.PARSERS[name]` turns the text into
+results. `run.json` keeps the text; `python3 scores.py <run>` rereads a run.
 
 ## Summaries
 

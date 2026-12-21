@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -65,6 +66,7 @@ def start_86box(binary, vmdir, hold=True, seed=None, log='86box.log'):
         args.append('--automation-hold')
     if seed is not None:
         args += ['--automation-seed', str(seed)]
+    front = front_app()
     proc = subprocess.Popen(args, cwd=vmdir, stdout=open(os.path.join(vmdir, log), 'w'),
                             stderr=subprocess.STDOUT)
     for _ in range(200):
@@ -77,7 +79,38 @@ def start_86box(binary, vmdir, hold=True, seed=None, log='86box.log'):
     else:
         proc.kill()
         raise RuntimeError('no automation socket after 10 s')
+    # Held, the guest has not run yet: hand the focus back before it does.
+    give_focus_back(front, proc.pid)
     return proc, Automation(sock), launched
+
+
+def front_app():
+    """Bundle id of the app in front (lsappinfo: no permission needed), or None."""
+    asn = subprocess.run(['lsappinfo', 'front'], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(['lsappinfo', 'info', '-only', 'bundleid', asn], capture_output=True, text=True)
+    m = re.search(r'bundleID="([^"]+)"', r.stdout)
+    return m.group(1) if m else None
+
+
+def front_pid():
+    asn = subprocess.run(['lsappinfo', 'front'], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(['lsappinfo', 'info', '-only', 'pid', asn], capture_output=True, text=True)
+    m = re.search(r'pid\s*=\s*(\d+)', r.stdout)
+    return int(m.group(1)) if m else None
+
+
+def give_focus_back(bundle_id, pid, timeout=5):
+    """86Box takes the keyboard focus when its window opens: keys typed elsewhere would
+    then reach the guest (at power-on the BIOS stops on a keyboard error). Wait for
+    86Box (pid) to come to the front, then bring back the app that was there."""
+    if not bundle_id or ' 86box' in bundle_id.lower():
+        return
+    t = time.time()
+    while time.time() - t < timeout:
+        if front_pid() == pid:
+            break
+        time.sleep(0.1)
+    subprocess.run(['open', '-b', bundle_id], capture_output=True)
 
 
 # --- disk image ----------------------------------------------------------------

@@ -2,6 +2,9 @@
 ; their text and controls, and each menu tree. For writing new tests.
 ;   [explore] run=<command line>  dir=<working folder>  wait_s=<seconds, default 10>
 ;             menu=<item>|<item>... optional: then pick this menu path and log again
+;             clicks=<x>,<y>;<x>,<y>... optional: then left-click these screen points,
+;                    each followed by wait_s (screen pixels, as in the host's frames)
+; Each wait is a show window (explore1, explore2, ...), so run.py OCRs the screen.
 Func TestExplore()
 	Local $cmd = JobOpt("explore", "run", "")
 	Local $dir = JobOpt("explore", "dir", "")
@@ -17,7 +20,8 @@ Func TestExplore()
 		Result("explore_error", "did not start")
 		Return
 	EndIf
-	Sleep($wait * 1000)
+	Local $n = 1
+	ExploreHold($wait, $n)
 	Local $main = ExploreWindows($pid)
 	If $menu <> "" And $main <> "" Then
 		Local $path = StringSplit($menu, "|")
@@ -31,8 +35,23 @@ Func TestExplore()
 				$ok = WinMenuSelectItem($main, "", $path[1], $path[2], $path[3])
 		EndSwitch
 		LogStep("explore", "menu " & $menu & " -> " & $ok)
-		Sleep($wait * 1000)
+		$n += 1
+		ExploreHold($wait, $n)
 		ExploreWindows($pid)
+	EndIf
+	Local $clicks = JobOpt("explore", "clicks", "")
+	If $clicks <> "" Then
+		Local $pts = StringSplit($clicks, ";")
+		For $i = 1 To $pts[0]
+			Local $xy = StringSplit($pts[$i], ",")
+			If $xy[0] <> 2 Then ContinueLoop
+			MouseClick("left", Number($xy[1]), Number($xy[2]), 1, 0)
+			LogStep("explore", "click " & $xy[1] & "," & $xy[2])
+			$n += 1
+			ExploreHold($wait, $n)
+			ExploreWindows($pid)
+			LogStep("clipboard", StringReplace(StringReplace(ClipGet(), @CR, ""), @LF, " | "))
+		Next
 	EndIf
 	ProcessClose($pid)
 	Result("explore", "done")
@@ -71,4 +90,11 @@ Func ExploreMenu($hmenu, $prefix)
 			LogStep("menu", $label)
 		EndIf
 	Next
+EndFunc
+
+; Wait with the screen as it is, marked as a show window for OCR on the host.
+Func ExploreHold($seconds, $n)
+	LogStep("show", "explore" & $n)
+	Sleep($seconds * 1000)
+	LogStep("hide", "explore" & $n)
 EndFunc
