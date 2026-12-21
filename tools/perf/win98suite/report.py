@@ -19,6 +19,7 @@ came from.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -30,9 +31,9 @@ WORKSPACE = os.path.normpath(os.path.join(REPO, '..', '..'))
 
 
 def commit(build):
-    """The commit a build was made from: its worktree wt/<name>, or for <name>-pgo
-    that of wt/<name>."""
-    wt = os.path.join(WORKSPACE, 'wt', build[:-4] if build.endswith('-pgo') else build)
+    """The commit a build was made from: its worktree wt/<name>, or for a PGO build
+    (<name>-pgo, <name>-pgofull, ...) that of wt/<name>."""
+    wt = os.path.join(WORKSPACE, 'wt', re.sub(r'-pgo\w*$', '', build))
     r = subprocess.run(['git', '-C', wt, 'log', '-1', '--format=%h %s'], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ''
 
