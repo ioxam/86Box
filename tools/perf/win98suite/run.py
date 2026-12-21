@@ -67,6 +67,7 @@ ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3d
        'winbench']
 
 # Named sets of tests run in one boot.
+#   cpu    integer/MMX/raytracing only, ~1 min a run, for CPU work
 #   quick  one short test per kind of load: DOS games (real mode/DPMI), x87
 #          integer/FPU, Glide/OpenGL game, Direct3D with software T&L; ~2 min a
 #          run unpaced, for checking a change while iterating
@@ -77,6 +78,10 @@ PRESETS = {
     'fpu': {'test': 'dos:light,superpi:full,prime95:full,cinebench:full,q3,3dmark99:light,3dmark2000:light',
             'settle_s': 10},
     'quick': {'test': 'dos:light,superpi:light,prime95:light,q3,3dmark2000:light', 'settle_s': 10},
+    # CPU work only, ~1 min a run unpaced: integer DOS games (real mode/DPMI), Sandra's
+    # integer and MMX modules, Cinebench raytracing (the clock ladder's load). No FPU-bound
+    # or Voodoo-bound tests: for iterating on the recompiler and the emulation thread.
+    'cpu': {'test': 'dos:light,sandra:light,cinebench:light', 'settle_s': 10},
     'light': {'test': ','.join(f'{t}:light' for t in ALL), 'settle_s': 10},
     'full': {'test': ','.join(f'{t}:full' for t in ALL), 'settle_s': 20},
 }

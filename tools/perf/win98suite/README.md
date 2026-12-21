@@ -14,6 +14,7 @@ port, no network, no access to guest memory, no keys or clicks sent in.
 
 ```
 python3 bench.py list                                  # tests, variants, presets, builds
+python3 bench.py run cpu                               # ~1 min: CPU work (integer, MMX, raytracing)
 python3 bench.py run quick                             # ~2 min: checking a change
 python3 bench.py run full --bin base --rounds 3        # final numbers for one build
 python3 bench.py compare quick                         # base vs integration, interleaved
@@ -47,6 +48,7 @@ Presets, each one boot:
 
 | Preset | Tests | Unpaced on the M6 | Use |
 |---|---|---|---|
+| `cpu` | `dos:light`, `sandra:light`, `cinebench:light` | ~1 min a run | CPU and recompiler work: no FPU- or Voodoo-bound tests |
 | `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
 | `light` | every test, light | ~5.5 min (836 emulated s) | a broader check |
 | `full` | every test, full | ~17.5 min (~2640 emulated s) | final numbers; Prime95's full run is the FPU check |
