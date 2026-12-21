@@ -81,6 +81,9 @@ PRESETS = {
     # integer and MMX modules, Cinebench raytracing (the clock ladder's load). No FPU-bound
     # or Voodoo-bound tests: for iterating on the recompiler and the emulation thread.
     'cpu': {'test': 'dos:light,sandra:light,cinebench:light', 'settle_s': 10},
+    # FPU iteration (~2-3 min): x87 throughput (Super Pi, Sandra Whetstone and
+    # FP multimedia, Cinebench) and Prime95's FFT self-check for x87 accuracy
+    'fpu-fast': {'test': 'superpi:light,prime95:light,sandra:light,cinebench:light', 'settle_s': 10},
     'light': {'test': ','.join(f'{t}:light' for t in ALL), 'settle_s': 10},
     'full': {'test': ','.join(f'{t}:full' for t in ALL), 'settle_s': 20},
 }

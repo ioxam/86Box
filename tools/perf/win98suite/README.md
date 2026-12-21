@@ -52,6 +52,7 @@ Presets, each one boot:
 | `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
 | `light` | every test, light | ~5.5 min (836 emulated s) | a broader check |
 | `full` | every test, full | ~17.5 min (~2640 emulated s) | final numbers; Prime95's full run is the FPU check |
+| `fpu-fast` | `superpi:light`, `prime95:light`, `sandra:light`, `cinebench:light` | ~2–3 min | FPU iteration (recompiler x87, or `--softfloat`); Prime95 catches x87 errors |
 | `fpu` | `dos:light`, `superpi:full`, `prime95:full`, `cinebench:full`, `q3`, `3dmark99:light`, `3dmark2000:light` | | FPU work; with `--softfloat` |
 
 The VM uses the recompiler's x87 (host doubles), 86Box's default. `--softfloat`
