@@ -9,8 +9,8 @@
     bench.py compare full --builds base,integration,pgo --rounds 2   table against the first
     bench.py build perf/pgo --name pgo     worktree wt/<name> + Optimized build/<name>
     bench.py pgo integration               profile-guided build/<ref>-pgo: instrumented build,
-                                           training run (light preset), merged profile, build
-    bench.py pgo integration --train full --train-softfloat fpu --build integration-pgofull
+                                           training runs (full preset, then fpu on the
+                                           softfloat FPU), merged profile, build
     bench.py summary runs/<folder>         mean/min/max/cv of the runs in a folder
     bench.py report runs/<compare folder> --builds base,integration   Markdown tables
 
@@ -296,10 +296,13 @@ def main():
     p.set_defaults(fn=cmd_build)
     p = sub.add_parser('pgo')
     p.add_argument('name', help='a worktree wt/<name> with the PGO option, e.g. integration')
-    p.add_argument('--train', default='light', help='preset or tests to train on (default light)')
+    # Train on every benchmark and on the softfloat FPU: a profile from light alone
+    # slowed softfloat by ~6% against no profile (its code went unprofiled).
+    p.add_argument('--train', default='full', help='preset or tests to train on (default full)')
     p.add_argument('--build', default=None, help='name of the build made (default <name>-pgo)')
-    p.add_argument('--train-softfloat', default=None,
-                   help='a preset also trained on with the softfloat FPU (e.g. fpu), so its code is profiled too')
+    p.add_argument('--train-softfloat', default='fpu',
+                   help="a preset also trained on with the softfloat FPU, so its code is profiled too "
+                        "(default fpu; '' for none)")
     p.add_argument('--golden', default=GOLDEN)
     p.add_argument('--rounds', type=int, default=1)
     p.set_defaults(fn=cmd_pgo)

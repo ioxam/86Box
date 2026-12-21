@@ -17,12 +17,12 @@ python3 bench.py list                                  # tests, variants, preset
 python3 bench.py run quick                             # ~2 min: checking a change
 python3 bench.py run full --bin base --rounds 3        # final numbers for one build
 python3 bench.py compare quick                         # base vs integration, interleaved
-python3 bench.py compare full --builds base,integration,softfloat,dispatch-slice,pgo --rounds 2
+python3 bench.py compare full --builds base,integration,softfloat,pgo --rounds 2
 python3 bench.py run superpi:light,dos:doom+quake      # any tests, any variants
 python3 bench.py build perf/pgo --name pgo             # worktree wt/pgo + build/pgo
 python3 bench.py summary runs/<folder>
 python3 bench.py report runs/<compare folder> --builds base,integration   # Markdown tables
-python3 bench.py pgo integration       # profile-guided build/integration-pgo, trained on light
+python3 bench.py pgo integration       # profile-guided build/integration-pgo, trained on full + fpu (softfloat)
 python3 bench.py compare fpu --softfloat --builds base,softfloat   # the softfloat FPU
 ```
 
