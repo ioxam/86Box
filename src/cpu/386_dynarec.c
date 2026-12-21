@@ -1346,16 +1346,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
     uint64_t oldtsc;
     uint64_t delta;
 
-    /* 50us slices. A slice's end only settles cycles_main: interrupts, NMI,
-       timers, clock control and the debug checks are taken at block
-       boundaries, by the loop below and by the link routine, whatever the
-       slice. But a linked chain of blocks has to come back here at each one,
-       and with the 5us slices used before, that was 200,000 returns per
-       emulated second, most of them to resume the block just left. The
-       guest sees the same machine: a run of Chris's 3D Benchmark gives the
-       same score at the same emulated time, and the guest state after the
-       same emulated time is identical. */
-    int32_t cyc_period = cycs / (force_10ms ? 200 : 20);
+    int32_t cyc_period = cycs / (force_10ms ? 2000 : 200); /*5us*/
 
     cycles_main += cycs;
     while (cycles_main > 0) {
