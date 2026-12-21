@@ -32,11 +32,15 @@ import w98
 # Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
 CLOCKS = {350: '3.5', 400: '4', 450: '4.5'}
 
-# Named sets of tests run in one boot. quick: about a minute per build unpaced, for
-# checking a change while iterating; full: the long runs, for final numbers.
+# Named sets of tests run in one boot. quick: one short test per kind of load (x87
+# integer/FPU, Glide/OpenGL game, Direct3D with software T&L), ~1.5 min a run
+# unpaced, for checking a change while iterating; full: the long runs, for final
+# numbers.
 PRESETS = {
-    'quick': {'test': 'superpi,q3', 'opts': {'superpi.digits': '256K'}, 'settle_s': 10},
-    'full': {'test': 'superpi,prime95,cinebench,q3,unreal', 'opts': {'superpi.digits': '1M'}, 'settle_s': 20},
+    'quick': {'test': 'superpi,q3,3dmark2000', 'settle_s': 10,
+              'opts': {'superpi.digits': '256K', '3dmark2000.tests': 'cpu'}},
+    'full': {'test': 'superpi,prime95,cinebench,q3,unreal,3dmark2000', 'settle_s': 20,
+             'opts': {'superpi.digits': '1M', '3dmark2000.tests': 'all'}},
 }
 
 

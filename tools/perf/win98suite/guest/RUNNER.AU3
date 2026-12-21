@@ -21,6 +21,7 @@
 #include "C:\BENCH\TESTS\PRIME95.AU3"
 #include "C:\BENCH\TESTS\UNREAL.AU3"
 #include "C:\BENCH\TESTS\CINEBENCH.AU3"
+#include "C:\BENCH\TESTS\3DMARK2K.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -120,6 +121,8 @@ Func RunTest($name)
 			TestUnreal()
 		Case "cinebench"
 			TestCinebench()
+		Case "3dmark2000"
+			Test3DMark2000()
 		Case Else
 			Result("error", "unknown test '" & $name & "'")
 	EndSwitch

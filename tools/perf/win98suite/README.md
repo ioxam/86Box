@@ -67,8 +67,8 @@ in one boot), or a preset:
 
 | Preset | Tests | Unpaced on the M6 | Use |
 |---|---|---|---|
-| `quick` | `superpi` 256K, `q3` | ~47 s a run | checking a change while iterating |
-| `full` | `superpi` 1M, `prime95`, `cinebench`, `q3`, `unreal` | ~8 min a run | final numbers |
+| `quick` | `superpi` 256K, `q3`, `3dmark2000` CPU Speed | ~1.5 min a run | checking a change while iterating |
+| `full` | `superpi` 1M, `prime95`, `cinebench`, `q3`, `unreal`, `3dmark2000` all 22 tests | ~11 min a run | final numbers |
 
 ```
 python3 ab.py <golden> [--a base] [--b integration] [--test quick] [--rounds 2]
@@ -79,7 +79,7 @@ window's speed for both, with B's difference from A; differences inside the runs
 spread are not marked. Unpaced, only wall time and speed % are host speed: the
 guest's own scores see emulated time (Quake III's fps even drops when the host
 runs ahead of the Voodoo threads), so a difference there is marked "changed" (the
-guest behaved differently), not better or worse. Quick, 2 rounds: about 3.5 min.
+guest behaved differently), not better or worse. Quick, 2 rounds: about 6 min.
 
 ## The 86Box window
 
@@ -99,6 +99,7 @@ typing during a run can still disturb it.
 | `prime95` | Prime95 24.14 Options > Benchmark: FFTs 512K..4096K, trial factoring 58..67 bits (x87) | `p95_fft_<size>_ms`, `p95_tf_<bits>_ms` (Prime95's RDTSC times), `p95_fft_sum_ms`, `p95_ms`; `P95RESULTS.TXT` |
 | `cinebench` | Cinebench 2000 `[cinebench] tests=raytracing,shading_c4d` (and `shading_gl`), clicked at fixed points of its window | `cb_<test>` (CB, from its Result To Clipboard report), `cb_<test>_ms`; `CINEBENCH.TXT` |
 | `unreal` | Unreal 226 (Glide) `timedemo 1 0 <cycles>` on the intro flyby, typed on its command line | `unreal_c<n>_fps`, `_frames`, `_seconds` per cycle, `unreal_fps`; `UNREAL.LOG` |
+| `3dmark2000` | 3DMark2000 Pro custom benchmark, `[3dmark2000] tests=all` or groups `game1,game2,cpu,fill,poly,texture,bump,quality`; 1024x768 16-bit, title screens off (`titles=1` keeps them) | every RESULTS row of Show Details: `3dm_score`, `3dm_cpu_speed`, `3dm_game_1_helicopter_low_detail`, ...; `3dm_ms`; `3DMARK2000.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |
 | `prep` | the golden image's one-time settings (golden.py only) | `prep=done` |
