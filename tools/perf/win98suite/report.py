@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Data files for a results report, from bench.py compare folders.
 
-    python3 report.py <out dir> <label>=<compare folder>[,<folder>...] ...
+    python3 report.py <out dir> <label>[@<ref>]=<compare folder>[,<folder>...] ...
                       --builds base,softfloat,... [--ref base]
 
-Each <label> is one comparison (say full, fpu-softfloat). For each, every
+Each <label> is one comparison (say full, fpu-softfloat); @<ref> gives it its own
+reference build (one without runs of --ref's). For each, every
 build's mean over its runs: per test window the wall time, the emulated time
 and 86Box's speed over it (emulated over wall), and the guest's scores. The
 host-speed gain of a build is the reference's wall time over the build's,
@@ -48,17 +49,19 @@ def load(dirs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out')
-    ap.add_argument('sets', nargs='+', help='<label>=<folder>[,<folder>...]')
+    ap.add_argument('sets', nargs='+', help='<label>[@<ref>]=<folder>[,<folder>...]')
     ap.add_argument('--builds', required=True)
     ap.add_argument('--ref', default=None, help='reference build (default: the first)')
     ap.add_argument('--what', action='append', default=[], metavar='BUILD=TEXT',
                     help='what a build changes, for builds.json')
     args = ap.parse_args()
     builds = args.builds.split(',')
-    ref = args.ref or builds[0]
+    default_ref = args.ref or builds[0]
     windows, scores, inputs = [], [], []
     for spec in args.sets:
         label, folders = spec.split('=', 1)
+        label, _, ref = label.partition('@')
+        ref = ref or default_ref
         by, paths = load([os.path.abspath(f) for f in folders.split(',')])
         inputs += [os.path.relpath(p, HERE) for p in paths]
         if ref not in by:
@@ -75,7 +78,7 @@ def main():
                     continue
                 speed = m.get(f'{w} speed %')
                 windows.append({
-                    'set': label, 'build': b, 'window': w,
+                    'set': label, 'ref': ref, 'build': b, 'window': w,
                     'runs': wall['n'],
                     'wall_s': round(wall['mean'], 2),
                     'wall_cv_pct': round(wall['cv_pct'], 2),
@@ -87,12 +90,12 @@ def main():
                     continue
                 r = base.get(k)
                 scores.append({
-                    'set': label, 'build': b, 'score': k, 'runs': s['n'],
+                    'set': label, 'ref': ref, 'build': b, 'score': k, 'runs': s['n'],
                     'mean': round(s['mean'], 3), 'cv_pct': round(s['cv_pct'], 2),
                     'vs_ref_pct': round(100 * (s['mean'] / r['mean'] - 1), 2) if r and r['mean'] else None,
                 })
     what = dict(w.split('=', 1) for w in args.what)
-    rows_b = [{'build': b, 'commit': commit(b), 'what': what.get(b, ''), 'reference': b == ref} for b in builds]
+    rows_b = [{'build': b, 'commit': commit(b), 'what': what.get(b, ''), 'reference': b == default_ref} for b in builds]
     code = open(os.path.abspath(__file__)).read()
     meta = [{'label': 'report.py', 'value': code, 'type': 'code', 'lang': 'python'},
             {'label': 'Command', 'value': ' '.join(['python3', 'report.py'] + sys.argv[1:])},
