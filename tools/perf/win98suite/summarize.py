@@ -56,6 +56,8 @@ def summarize(runs):
                 if x is not None:
                     metrics.setdefault(k, []).append(x)
             for name, w in r.get('windows', {}).items():
+                if w is None:  # too short for a speed sample (a 1 s idle)
+                    continue
                 if w.get('median_speed_pct') is not None:
                     metrics.setdefault(f'{name} median speed %', []).append(w['median_speed_pct'])
                 if w.get('wall_s'):
