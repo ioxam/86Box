@@ -11,6 +11,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUEST = os.path.join(HERE, 'guest')
+# The folder that holds build/, golden/ and wt/ (this file is in wt/<name>/tools/perf/win98suite).
+WORKSPACE = os.path.abspath(os.path.join(HERE, '../../../../..'))
 ROMS = os.environ.get('BENCH_ROMS', os.path.expanduser('~/Library/Application Support/86Box/roms'))
 STARTUP = '::/WINDOWS/Start Menu/Programs/StartUp'
 
@@ -48,10 +50,13 @@ def start_86box(binary, vmdir, hold=True, seed=None, log='86box.log'):
     Returns (process, Automation, time the socket appeared, in seconds since the
     epoch: start-up is done, so the guest clock has been set; held, no emulated
     time has passed yet)."""
-    # A UNIX socket path has at most 104 bytes on macOS: keep it short, outside vmdir.
-    sockdir = f'/tmp/w98-{os.getuid()}'
+    # A UNIX socket path has at most 104 bytes on macOS and run folders are deeper
+    # than that, so sockets live in a short folder of the workspace (BENCH_SOCKETS).
+    sockdir = os.environ.get('BENCH_SOCKETS', os.path.join(WORKSPACE, '.sock'))
     os.makedirs(sockdir, mode=0o700, exist_ok=True)
     sock = os.path.join(sockdir, f'{os.getpid()}-{hashlib.sha1(vmdir.encode()).hexdigest()[:8]}.sock')
+    if len(sock.encode()) > 103:
+        raise RuntimeError(f'socket path over 103 bytes: {sock}; set BENCH_SOCKETS to a shorter folder')
     if os.path.exists(sock):
         os.unlink(sock)
     args = [binary, '--automation', f'unix:{sock}', '-P', vmdir, '-R', ROMS]
@@ -100,7 +105,7 @@ def exists(img, path):
 
 def put_text(img, text, dest):
     """Write a text file into the image with DOS line ends."""
-    tmp = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'w98-{os.getpid()}-{os.path.basename(dest)}')
+    tmp = os.path.join(os.path.dirname(os.path.abspath(img.split('@@')[0])), f'.put-{os.path.basename(dest)}')
     with open(tmp, 'wb') as f:
         f.write(text.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp1252'))
     try:
@@ -136,6 +141,21 @@ def install_guest(img):
     for name in sorted(os.listdir(os.path.join(GUEST, 'TESTS'))):
         put_file(img, os.path.join(GUEST, 'TESTS', name), f'::/BENCH/TESTS/{name}')
     put_file(img, os.path.join(GUEST, 'BENCH.AU3'), f'{STARTUP}/BENCH.AU3')
+
+
+def guest_info():
+    """Which guest scripts a run used: the suite's commit and a hash of guest/."""
+    h = hashlib.sha256()
+    for root, dirs, files in sorted(os.walk(GUEST)):
+        dirs.sort()
+        for name in sorted(files):
+            p = os.path.join(root, name)
+            h.update(os.path.relpath(p, GUEST).encode() + b'\0')
+            with open(p, 'rb') as f:
+                h.update(f.read())
+    commit = subprocess.run(['git', '-C', HERE, 'describe', '--always', '--dirty', '--abbrev=12'],
+                            capture_output=True, text=True).stdout.strip()
+    return {'suite_commit': commit, 'guest_sha256': h.hexdigest()}
 
 
 def job_ini(test, settle_s=20, poweroff=1, options=None):
@@ -206,7 +226,7 @@ def build_info(binary):
     d = os.path.dirname(os.path.abspath(binary))
     while d != '/' and not os.path.exists(os.path.join(d, 'CMakeCache.txt')):
         d = os.path.dirname(d)
-    info = {'binary': os.path.abspath(binary)}
+    info = {'binary': os.path.abspath(binary), 'name': os.path.basename(d)}
     cache = os.path.join(d, 'CMakeCache.txt')
     if os.path.exists(cache):
         for line in open(cache):
@@ -232,5 +252,5 @@ def resolve_binary(name_or_path):
     """'base' or 'integration' -> build/<name>/src/86Box.app/Contents/MacOS/86Box; else a path."""
     if os.path.sep in name_or_path or os.path.exists(name_or_path):
         return os.path.abspath(name_or_path)
-    root = os.environ.get('BENCH_BUILDS', os.path.abspath(os.path.join(HERE, '../../../../../build')))
+    root = os.environ.get('BENCH_BUILDS', os.path.join(WORKSPACE, 'build'))
     return os.path.join(root, name_or_path, 'src/86Box.app/Contents/MacOS/86Box')

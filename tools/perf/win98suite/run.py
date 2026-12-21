@@ -108,6 +108,9 @@ def main():
     w98.clone_vm(args.golden, d)
     w98.render_cfg(os.path.join(d, '86box.cfg'), cpu_speed=args.mhz * 1000000, cpu_multi=CLOCKS[args.mhz])
     img = w98.partition(os.path.join(d, 'hd1.vhd'))
+    # The golden image holds the prep settings; the runner and tests come from this
+    # checkout, so a new or fixed test needs no new golden image.
+    w98.install_guest(img)
     w98.put_text(img, w98.job_ini(args.test, settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
 
     print(f'{run_id}: booting with {binary}')
@@ -146,7 +149,7 @@ def main():
         'result': result, 'windows': windows,
         'emulated_s': round(trace[-1][1] / 1000, 1) if trace else 0, 'wall_s': round(wall, 1),
         'build': w98.build_info(binary), 'golden': {'path': os.path.abspath(args.golden), 'sha256': manifest['sha256']},
-        'host': w98.host_info(), 'launched': launched,
+        'guest': w98.guest_info(), 'host': w98.host_info(), 'launched': launched,
         'steps': steps, 'trace': trace,
     }
     with open(os.path.join(d, 'run.json'), 'w') as f:

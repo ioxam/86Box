@@ -65,17 +65,33 @@ the launch time is emulated time, to about a second.
 | Test | What it runs | Results |
 |---|---|---|
 | `q3` | Quake III Arena 1.32 `timedemo` (`[q3] demo=four`) | `q3_frames`, `q3_seconds`, `q3_fps`; `Q3CONSOLE.LOG`, `Q3CONFIG.CFG` |
+| `superpi` | Super PI 1.1e, `[superpi] digits=1M` (16K..32M) | `superpi_ms` (guest GetTickCount, start to finish), `superpi_rec_s` (Super PI's own, whole seconds); `PI_REC.TXT` |
+| `prime95` | Prime95 24.14 Options > Benchmark: FFTs 512K..4096K, trial factoring 58..67 bits (x87) | `p95_fft_<size>_ms`, `p95_tf_<bits>_ms` (Prime95's RDTSC times), `p95_fft_sum_ms`, `p95_ms`; `P95RESULTS.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
+| `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; with `menu=A\|B` picks that menu path and logs again | steps only: for writing new tests |
 | `prep` | the golden image's one-time settings (golden.py only) | `prep=done` |
 
-A new test is `guest/TESTS/<NAME>.AU3` with a `Test<Name>()` function, an
-`#include` and a `Case` in `guest/RUNNER.AU3`, and a new golden image.
+A new test is `guest/TESTS/<NAME>.AU3` with a `Test<Name>()` function, plus an
+`#include` and a `Case` in `guest/RUNNER.AU3`. run.py copies `guest/` from the
+checkout into every run's disk copy (run.json records its hash and the suite
+commit), so only a change to the prep settings needs a new golden image.
+
+## Summaries
+
+```
+python3 summarize.py runs/<folder>/*
+```
+
+Groups runs by test, build, mode and clock and prints each numeric result and
+each test window's speed as mean, min, max and coefficient of variation.
 
 ## AutoIt 3.2.12.1 on Windows 98: what bit us
 
 - `Step` is a keyword (`For ... Step`): no function of that name.
 - No `@MSEC`; the runner takes milliseconds from `GetLocalTime`.
 - `RegRead` returns `REG_BINARY` as hex text without `0x`.
+- `IniRead` strips the quotes around a value: give paths with spaces in their
+  8.3 form in job options (`C:\PROGRA~1\SUPER_PI\SUPER_PI.EXE`).
 - A script error opens a modal dialog and the guest never powers off: the run
   ends at its timeout with `timeout.png` showing the error.
 

@@ -9,13 +9,16 @@
 ; RESULTS after power-off; nothing passes between them while the guest runs.
 ;
 ; RESULTS\STEPS.TXT  one line per step: tick ms <TAB> clock <TAB> event <TAB> detail
-;                    (tick = GetTickCount; clock = the guest's local time, which runs
-;                    on emulated time when 86Box's time sync is off)
+;                    (tick = GetTickCount; clock = the guest's local time: 86Box sets
+;                    it from the host clock at start-up, then it runs on emulated time)
 ; RESULTS\RESULT.INI [result] key=value for every score and error
 
 #include "C:\BENCH\TESTS\PREP.AU3"
 #include "C:\BENCH\TESTS\IDLE.AU3"
 #include "C:\BENCH\TESTS\Q3.AU3"
+#include "C:\BENCH\TESTS\EXPLORE.AU3"
+#include "C:\BENCH\TESTS\SUPERPI.AU3"
+#include "C:\BENCH\TESTS\PRIME95.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -47,6 +50,12 @@ Switch $test
 		TestIdle()
 	Case "q3"
 		TestQ3()
+	Case "explore"
+		TestExplore()
+	Case "superpi"
+		TestSuperPI()
+	Case "prime95"
+		TestPrime95()
 	Case Else
 		Result("error", "unknown test '" & $test & "'")
 EndSwitch
@@ -90,4 +99,11 @@ EndFunc
 ; A job option: [section] key in JOB.RUN, or the default.
 Func JobOpt($section, $key, $default)
 	Return IniRead($JOB, $section, $key, $default)
+EndFunc
+
+; A window's class name.
+Func ClassOf($h)
+	Local $r = DllCall("user32.dll", "int", "GetClassNameA", "hwnd", $h, "str", "", "int", 256)
+	If @error Then Return "?"
+	Return $r[2]
 EndFunc
