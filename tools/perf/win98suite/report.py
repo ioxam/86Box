@@ -51,6 +51,8 @@ def main():
     ap.add_argument('sets', nargs='+', help='<label>=<folder>[,<folder>...]')
     ap.add_argument('--builds', required=True)
     ap.add_argument('--ref', default=None, help='reference build (default: the first)')
+    ap.add_argument('--what', action='append', default=[], metavar='BUILD=TEXT',
+                    help='what a build changes, for builds.json')
     args = ap.parse_args()
     builds = args.builds.split(',')
     ref = args.ref or builds[0]
@@ -89,7 +91,8 @@ def main():
                     'mean': round(s['mean'], 3), 'cv_pct': round(s['cv_pct'], 2),
                     'vs_ref_pct': round(100 * (s['mean'] / r['mean'] - 1), 2) if r and r['mean'] else None,
                 })
-    rows_b = [{'build': b, 'commit': commit(b), 'reference': b == ref} for b in builds]
+    what = dict(w.split('=', 1) for w in args.what)
+    rows_b = [{'build': b, 'commit': commit(b), 'what': what.get(b, ''), 'reference': b == ref} for b in builds]
     code = open(os.path.abspath(__file__)).read()
     meta = [{'label': 'report.py', 'value': code, 'type': 'code', 'lang': 'python'},
             {'label': 'Command', 'value': ' '.join(['python3', 'report.py'] + sys.argv[1:])},
