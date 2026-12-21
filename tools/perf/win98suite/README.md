@@ -21,6 +21,8 @@ python3 bench.py compare full --builds base,integration,softfloat,dispatch-slice
 python3 bench.py run superpi:light,dos:doom+quake      # any tests, any variants
 python3 bench.py build perf/pgo --name pgo             # worktree wt/pgo + build/pgo
 python3 bench.py summary runs/<folder>
+python3 bench.py report runs/<compare folder> --builds base,integration   # Markdown tables
+python3 bench.py pgo integration       # profile-guided build/integration-pgo, trained on light
 ```
 
 Every benchmark has a `light` variant (the same kind of load, less repetition: for
@@ -43,9 +45,9 @@ Presets, each one boot:
 
 | Preset | Tests | Unpaced on the M6 | Use |
 |---|---|---|---|
-| `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | see below | checking a change while iterating |
-| `light` | every test, light | see below | a broader check |
-| `full` | every test, full | see below | final numbers; Prime95's full run is the FPU check |
+| `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
+| `light` | every test, light | ~4.5 min (719 emulated s) | a broader check |
+| `full` | every test, full | ~16.5 min (2461 emulated s) | final numbers; Prime95's full run is the FPU check |
 
 `compare` runs the builds in turn (A B C A B C ...) and prints each result and
 each test window's speed for every build, with the difference from the first;
@@ -93,11 +95,12 @@ python3 run.py <golden folder> <test> [--bin integration] [--mode paced|unpaced]
 - `paced`: real time, as a user runs it; the speed trace (86Box's speed every
   second) shows whether the host keeps up. For the clock ladder.
 - `unpaced`: fast forward (`ff on`), as fast as the host goes; the speed
-  (emulated ms over wall ms, sampled every 0.5 s) is the host's headroom. For
+  (emulated ms over wall ms, sampled every 0.25 s) is the host's headroom. For
   comparing builds.
 
 Each run folder has `run.json` (scores, every guest step in emulated time, speed
-over each test's begin..end window, build commit, golden SHA-256, host), the
+over each test's begin..end window: its wall time interpolated at both ends,
+emulated over wall as `speed %`, and the spread of the 0.25 s samples, build commit, golden SHA-256, host), the
 runner's `results/`, a frame every 5 emulated seconds in `frames/`, and the
 sound streams in `audio/`. The disk copy is deleted unless `--keep-disk`.
 

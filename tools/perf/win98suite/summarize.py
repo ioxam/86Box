@@ -60,6 +60,8 @@ def summarize(runs):
                     metrics.setdefault(f'{name} median speed %', []).append(w['median_speed_pct'])
                 if w.get('wall_s'):
                     metrics.setdefault(f'{name} wall s', []).append(w['wall_s'])
+                if w.get('speed_pct'):
+                    metrics.setdefault(f'{name} speed %', []).append(w['speed_pct'])
             metrics.setdefault('run wall s', []).append(r['wall_s'])
         out.append({'test': test, 'build': build, 'mode': mode, 'mhz': mhz,
                     'runs': len(rs), 'ok': len(ok), 'failed': [r['_path'] for r in rs if not r.get('ok')],

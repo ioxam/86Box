@@ -105,7 +105,7 @@ def watch(a, mode, timeout_ms):
     last = (0.0, r.get('ms', 0))
     try:
         while True:
-            time.sleep(0.5)
+            time.sleep(0.25)
             r = a.cmd('info')
             w = time.time() - t0
             dw, dms = w - last[0], r['ms'] - last[1]
@@ -117,16 +117,28 @@ def watch(a, mode, timeout_ms):
         return trace, True, epoch
 
 
+def wall_at(trace, ms):
+    """Wall seconds at an emulated ms, interpolated in the trace."""
+    prev = (0.0, 0)
+    for w, m, _ in trace:
+        if m >= ms:
+            return prev[0] if m == prev[1] else prev[0] + (w - prev[0]) * (ms - prev[1]) / (m - prev[1])
+        prev = (w, m)
+    return trace[-1][0] if trace else None
+
+
 def window_stats(trace, begin_ms, end_ms):
-    """Speed over an emulated-time window: samples whose interval lies in it."""
-    sp = [s for _, ms, s in trace if s is not None and begin_ms <= ms <= end_ms + 1000]
-    if not sp:
+    """Speed over an emulated-time window: the samples inside it, and its wall time
+    interpolated at its ends."""
+    sp = [s for _, ms, s in trace if s is not None and begin_ms <= ms <= end_ms + 500]
+    if not sp or end_ms <= begin_ms:
         return None
-    walls = [(w, ms) for w, ms, _ in trace if begin_ms <= ms <= end_ms + 1000]
+    wall = wall_at(trace, end_ms) - wall_at(trace, begin_ms)
     return {'samples': len(sp), 'min_speed_pct': min(sp), 'median_speed_pct': statistics.median(sp),
             'max_speed_pct': max(sp),
             'emulated_s': round((end_ms - begin_ms) / 1000, 1),
-            'wall_s': round(walls[-1][0] - walls[0][0], 1) if len(walls) > 1 else None}
+            'wall_s': round(wall, 2),
+            'speed_pct': round(100 * (end_ms - begin_ms) / 1000 / wall, 1) if wall > 0 else None}
 
 
 def guest_ms(clock, epoch):

@@ -8,7 +8,10 @@
     bench.py compare quick                 builds interleaved (A B C A B C ...), then a
     bench.py compare full --builds base,integration,pgo --rounds 2   table against the first
     bench.py build perf/pgo --name pgo     worktree wt/<name> + Optimized build/<name>
+    bench.py pgo integration               profile-guided build/<ref>-pgo: instrumented build,
+                                           training run (light preset), merged profile, build
     bench.py summary runs/<folder>         mean/min/max/cv of the runs in a folder
+    bench.py report runs/<compare folder> --builds base,integration   Markdown tables
 
 Presets (run.py PRESETS): quick (one short test per kind of load, ~2 min a run
 unpaced: for checking a change while iterating), light (every benchmark, light
@@ -114,6 +117,48 @@ def table(out, names, mode):
     print(f'\n  runs: {out}')
 
 
+def markdown(dirs, names):
+    """Markdown tables for a report: per test window, wall time and the speedup over
+    the first build (its wall time over each build's: host speed, what a user feels),
+    then the guest's own scores."""
+    paths = [os.path.join(d, x) for d in dirs for x in sorted(os.listdir(d))]
+    groups = summarize.summarize(summarize.load(paths))
+    by = {}
+    for g in groups:
+        by.setdefault(g['build'], g)
+    have = [n for n in names if n in by]
+    ref = by[have[0]]
+    windows = [k[:-len(' wall s')] for k in ref['metrics'] if k.endswith(' wall s') and k != 'run wall s']
+    counts = ', '.join(f"{n} {by[n]['ok']}/{by[n]['runs']}" for n in have)
+    lines = [f'Runs: {counts} ok; mean of the runs, '
+             f'cv = largest coefficient of variation.', '',
+             '| Test window | ' + ' | '.join(f'{n} wall s' for n in have) + ' | ' +
+             ' | '.join(f'{n} vs {have[0]}' for n in have[1:]) + ' | cv |',
+             '|---|' + '---:|' * (2 * len(have) - 1) + '---:|']
+    for w in windows + ['run']:
+        k = f'{w} wall s'
+        ss = [by[n]['metrics'].get(k) for n in have]
+        if not ss[0]:
+            continue
+        cells = [f'{x["mean"]:.1f}' if x else '-' for x in ss]
+        sp = [f'{100 * (ss[0]["mean"] / x["mean"] - 1):+.1f}%' if x else '-' for x in ss[1:]]
+        cv = max(x['cv_pct'] for x in ss if x)
+        lines.append(f'| {w} | ' + ' | '.join(cells) + ' | ' + ' | '.join(sp) + f' | {cv:.1f}% |')
+    lines += ['', '| Guest score | ' + ' | '.join(have) + ' | cv |', '|---|' + '---:|' * len(have) + '---:|']
+    for k in ref['metrics']:
+        if k.endswith((' wall s', ' speed %')) or k.endswith('_ms') and not k.startswith(('superpi', 'p95_fft_sum', 'p95_ms')):
+            continue
+        ss = [by[n]['metrics'].get(k) for n in have]
+        cells = [f'{x["mean"]:.2f}' if x else '-' for x in ss]
+        cv = max(x['cv_pct'] for x in ss if x)
+        lines.append(f'| {k} | ' + ' | '.join(cells) + f' | {cv:.1f}% |')
+    return '\n'.join(lines)
+
+
+def cmd_report(args):
+    print(markdown([os.path.abspath(d) for d in args.dirs], args.builds.split(',')))
+
+
 def cmd_list(args):
     print('Tests and variants (run.py VARIANTS):')
     for t in runmod.ALL:
@@ -161,15 +206,49 @@ def cmd_build(args):
         ref = args.ref if subprocess.run(['git', '-C', REPO, 'rev-parse', '--verify', '-q', args.ref],
                                          capture_output=True).returncode == 0 else f'origin/{args.ref}'
         subprocess.run(['git', '-C', REPO, 'worktree', 'add', '--detach', wt, ref], check=True)
+    configure_build(wt, bd, args.cmake)
+    print(f'built {name}: {bd}/src/86Box.app ({subprocess.run(["git", "-C", wt, "log", "--oneline", "-1"], capture_output=True, text=True).stdout.strip()})')
+
+
+def configure_build(src, bd, extra):
     brew = lambda f: subprocess.run(['brew', '--prefix', f], capture_output=True, text=True, check=True).stdout.strip()
     qt = brew('qt')
-    subprocess.run(['cmake', '-S', wt, '-B', bd, '-G', 'Ninja', '-D', 'CMAKE_BUILD_TYPE=Optimized',
+    subprocess.run(['cmake', '-S', src, '-B', bd, '-G', 'Ninja', '-D', 'CMAKE_BUILD_TYPE=Optimized',
                     '-D', 'AUTOMATION=ON', '-D', 'QT=ON', '-D', 'USE_QT6=ON', '-D', 'LIBRASHADER=OFF',
                     '-D', 'DISCORD=OFF', '-D', f'Qt6_ROOT={qt}', '-D', f'Qt6LinguistTools_ROOT={qt}',
                     '-D', f'OpenAL_ROOT={brew("openal-soft")}', '-D', f'LIBSERIALPORT_ROOT={brew("libserialport")}',
-                    '-D', f'LibArchive_ROOT={brew("libarchive")}', *args.cmake], check=True)
+                    '-D', f'LibArchive_ROOT={brew("libarchive")}', *extra], check=True)
     subprocess.run(['cmake', '--build', bd], check=True)
-    print(f'built {name}: {bd}/src/86Box.app ({subprocess.run(["git", "-C", wt, "log", "--oneline", "-1"], capture_output=True, text=True).stdout.strip()})')
+
+
+def cmd_pgo(args):
+    """Profile-guided build of an existing worktree wt/<name> (its CMake needs the
+    PGO option of perf/pgo): build/<name>-pgogen instrumented, the training preset
+    on it (each 86Box writes a raw profile), llvm-profdata merge, build/<name>-pgo."""
+    src = os.path.join(w98.WORKSPACE, 'wt', args.name)
+    gen, use = os.path.join(BUILD, f'{args.name}-pgogen'), os.path.join(BUILD, f'{args.name}-pgo')
+    prof = os.path.join(BUILD, f'{args.name}-pgo-profile')
+    if 'set(PGO ' not in open(os.path.join(src, 'cmake', 'CompilerFlags.cmake')).read():
+        sys.exit(f'{src} has no PGO option (perf/pgo)')
+    configure_build(src, gen, ['-D', 'PGO=GENERATE'])
+    os.makedirs(prof, exist_ok=True)
+    for f in os.listdir(prof):
+        os.unlink(os.path.join(prof, f))
+    os.environ['LLVM_PROFILE_FILE'] = os.path.join(prof, '%p.profraw')
+    print(f'training: {args.train} on {args.name}-pgogen ({args.rounds} round(s))')
+    out = os.path.join(w98.HERE, 'runs', f'pgo-train-{args.name}-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    os.makedirs(out, exist_ok=True)
+    args.test, args.mode, args.mhz, args.timeout_s, args.opt = args.train, 'unpaced', 450, None, []
+    for _ in range(args.rounds):
+        run_once(args, args.train, f'{args.name}-pgogen', out)
+    del os.environ['LLVM_PROFILE_FILE']
+    raws = [os.path.join(prof, f) for f in os.listdir(prof) if f.endswith('.profraw')]
+    if not raws:
+        sys.exit(f'no raw profiles in {prof}')
+    data = os.path.join(prof, 'merged.profdata')
+    subprocess.run(['xcrun', 'llvm-profdata', 'merge', '-o', data, *raws], check=True)
+    configure_build(src, use, ['-D', f'PGO={data}'])
+    print(f'built {args.name}-pgo: {use}/src/86Box.app (profile {data}, from {len(raws)} run(s) of {args.train})')
 
 
 def cmd_summary(args):
@@ -205,6 +284,16 @@ def main():
     p.add_argument('--name', default=None, help='default: the last part of ref')
     p.add_argument('cmake', nargs='*', help='extra cmake -D options, after --')
     p.set_defaults(fn=cmd_build)
+    p = sub.add_parser('pgo')
+    p.add_argument('name', help='a worktree wt/<name> with the PGO option, e.g. integration')
+    p.add_argument('--train', default='light', help='preset or tests to train on (default light)')
+    p.add_argument('--golden', default=GOLDEN)
+    p.add_argument('--rounds', type=int, default=1)
+    p.set_defaults(fn=cmd_pgo)
+    p = sub.add_parser('report')
+    p.add_argument('dirs', nargs='+', help='run folders (compare-...)')
+    p.add_argument('--builds', default='base,integration', help='the first is the reference')
+    p.set_defaults(fn=cmd_report)
     p = sub.add_parser('summary')
     p.add_argument('runs', nargs='+')
     p.set_defaults(fn=cmd_summary)
