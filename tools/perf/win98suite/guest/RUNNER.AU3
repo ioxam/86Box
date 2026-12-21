@@ -22,6 +22,9 @@
 #include "C:\BENCH\TESTS\UNREAL.AU3"
 #include "C:\BENCH\TESTS\CINEBENCH.AU3"
 #include "C:\BENCH\TESTS\3DMARK2K.AU3"
+#include "C:\BENCH\TESTS\SANDRA.AU3"
+#include "C:\BENCH\TESTS\3DMARK99.AU3"
+#include "C:\BENCH\TESTS\FINALR.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -58,7 +61,9 @@ LogStep("runner", "end")
 FileMove($JOB, $BENCH & "\JOB.DONE", 1)
 If $poweroff Then
 	LogStep("poweroff", "")
-	Shutdown(9) ; 1 = shut down + 8 = power off
+	; 1 = shut down + 4 = force (a program a test left open must not stop it with a
+	; "save changes?" prompt; the results are written by now) + 8 = power off
+	Shutdown(13)
 EndIf
 
 ; ---------------------------------------------------------------------------
@@ -123,6 +128,12 @@ Func RunTest($name)
 			TestCinebench()
 		Case "3dmark2000"
 			Test3DMark2000()
+		Case "sandra"
+			TestSandra()
+		Case "3dmark99"
+			Test3DMark99()
+		Case "finalreality"
+			TestFinalReality()
 		Case Else
 			Result("error", "unknown test '" & $name & "'")
 	EndSwitch

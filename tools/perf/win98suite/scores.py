@@ -70,7 +70,10 @@ def read(run_dir, steps):
     for name, (a, b) in windows(steps).items():
         inside = [p for ms, p in fr if a + MARGIN_MS <= ms <= b - MARGIN_MS]
         if not inside:
-            results[f'{name}_error'] = 'no frame inside the show window'
+            # An error only where the score depends on it; otherwise the screen
+            # is for whoever reads the run.
+            if name in PARSERS:
+                results[f'{name}_error'] = 'no frame inside the show window'
             continue
         # The last frame in the window: the screen as the guest left it, fully drawn.
         best = ocr(inside[-1:])[0]
@@ -97,7 +100,104 @@ def number_after(lines, label, pattern=r'([\d.,]+)'):
     return None
 
 
-PARSERS = {}
+def chris(name):
+    """Chris's 3D benchmark: "That is 52.3 frames per second"."""
+    def parse(lines):
+        text = ' '.join(lines)
+        m = re.search(r'That is\s+([\d.]+)\s+frames', text)
+        return {f'{name}_fps': m.group(1)} if m else {f'{name}_error': 'no "That is <n> frames" on screen'}
+    return parse
+
+
+PARSERS = {
+    'dos_chris': chris('dos_chris'),
+    'dos_chris640': chris('dos_chris640'),
+}
+
+
+# --- result files ------------------------------------------------------------
+# Reports a test copies into RESULTS are parsed here, on the host, where text is
+# easier to take apart than in AutoIt: FILE_PARSERS[file name] -> {result: value}.
+
+def slug(text):
+    return re.sub(r'[^a-z0-9]+', '_', text.lower()).strip('_')
+
+
+def parse_sandra(text):
+    """SiSoft Sandra 2001 report: this machine's line in each module's Benchmark
+    Results ("Current Processor, Chipset:  Dhrystone ALU 1090 MIPS") and the lines
+    of its Breakdown sections ("Buffered Read:  7 MB/s")."""
+    out, module, section = {}, '', ''
+    this = ('Current Processor', 'Current Memory System', 'This Drive', 'This Adapter', 'Current ')
+    for line in text.splitlines():
+        m = re.match(r'<<< (.+?) >>>', line.strip())
+        if m:
+            module, section = slug(m.group(1).replace('Benchmark', '')), ''
+            continue
+        m = re.match(r'< (.+?) >', line.strip())
+        if m:
+            section = m.group(1)
+            continue
+        m = re.match(r'\s+(.+?):\s{2,}(.+?)\s*$', line)
+        if not m or not module:
+            continue
+        label, value = m.group(1), m.group(2)
+        if section == 'Benchmark Results' and label.startswith(this):
+            v = re.match(r"(.+?)\s+([\d.]+)(?:\s+\S+)?$", value)
+            if v:
+                out[f'sandra_{module}_{slug(v.group(1))}'] = v.group(2)
+        elif 'Breakdown' in section:
+            v = re.match(r'([\d.]+)\s*([A-Za-z/]+)', value)
+            if v:
+                out[f'sandra_{module}_{slug(section.replace("Results Breakdown", "").replace("Breakdown", ""))}_{slug(label)}'] = v.group(1)
+    return out
+
+
+# Final Reality's Benchmark results tabs: after "Compare to:" each number comes as
+# a pair, this system's then the compared one's ("n/a" with none chosen). Their
+# order on each tab (checked against the Pentium 150 baseline: R marks = raw speed
+# over the baseline's):
+FR_TABS = {
+    'tab1': ['fr_score', 'fr_3d', 'fr_2d', 'fr_bus'],
+    'tab2': ['fr_pixel25_kpolys', 'fr_fill_mpixels', 'fr_city_fps', 'fr_robots_fps',
+             None, None, None, None, None, 'fr_visual_pct'],
+    'tab3': ['fr_blur_fps', 'fr_chaos_fps'],
+    'tab4': ['fr_transfer2d_mbytes', 'fr_transfer3d_mbytes'],
+}
+
+
+def parse_fr(text):
+    out = {}
+    for line in text.splitlines():
+        tab, _, rest = line.partition('\t')
+        if tab not in FR_TABS or 'Compare to:' not in rest:
+            continue
+        cells = [c.strip() for c in rest.split('Compare to:', 1)[1].split('|')]
+        values = [c for c in cells if c == 'n/a' or re.fullmatch(r'[\d.]+', c)]
+        mine = values[0::2]
+        for key, v in zip(FR_TABS[tab], mine):
+            if key and v != 'n/a':
+                out[key] = v
+    return out
+
+
+FILE_PARSERS = {
+    'SANDRA.TXT': parse_sandra,
+    'FR.TXT': parse_fr,
+}
+
+
+def parse_files(results_dir):
+    out = {}
+    for name, parser in FILE_PARSERS.items():
+        path = os.path.join(results_dir, name)
+        if os.path.exists(path):
+            with open(path, encoding='cp1252', errors='replace') as f:
+                try:
+                    out.update(parser(f.read()))
+                except Exception as e:  # a parser bug must not lose the run
+                    out[f'{slug(name)}_error'] = f'parser: {e}'
+    return out
 
 
 def main():

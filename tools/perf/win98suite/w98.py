@@ -148,6 +148,16 @@ def put_text(img, text, dest):
         os.unlink(tmp)
 
 
+def put_bytes(img, data, dest):
+    tmp = os.path.join(os.path.dirname(os.path.abspath(img.split('@@')[0])), f'.put-{os.path.basename(dest)}')
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    try:
+        mtools('mcopy', img, '-o', tmp, dest)
+    finally:
+        os.unlink(tmp)
+
+
 def put_file(img, local, dest):
     with open(local, encoding='cp1252') as f:
         put_text(img, f.read(), dest)

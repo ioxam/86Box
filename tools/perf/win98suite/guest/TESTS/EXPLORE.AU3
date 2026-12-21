@@ -2,6 +2,8 @@
 ; their text and controls, and each menu tree. For writing new tests.
 ;   [explore] run=<command line>  dir=<working folder>  wait_s=<seconds, default 10>
 ;             menu=<item>|<item>... optional: then pick this menu path and log again
+;             press=<window title>|<button text>;... optional, first: click these
+;                    buttons by text (ControlClick), each followed by wait_s
 ;             clicks=<x>,<y>;<x>,<y>... optional: then left-click these screen points,
 ;                    each followed by wait_s (screen pixels, as in the host's frames)
 ; Each wait is a show window (explore1, explore2, ...), so run.py OCRs the screen.
@@ -23,6 +25,21 @@ Func TestExplore()
 	Local $n = 1
 	ExploreHold($wait, $n)
 	Local $main = ExploreWindows($pid)
+	Local $press = JobOpt("explore", "press", "")
+	If $press <> "" Then
+		Local $btns = StringSplit($press, ";")
+		For $i = 1 To $btns[0]
+			Local $wb = StringSplit($btns[$i], "|")
+			If $wb[0] <> 2 Then ContinueLoop
+			WinWait($wb[1], "", 15)
+			WinActivate($wb[1])
+			LogStep("explore", "press '" & $wb[1] & "' " & $wb[2] & " -> " & ControlClick($wb[1], "", $wb[2]))
+			$n += 1
+			ExploreHold($wait, $n)
+			Local $m2 = ExploreWindows($pid)
+			If $m2 <> "" Then $main = $m2
+		Next
+	EndIf
 	If $menu <> "" And $main <> "" Then
 		Local $path = StringSplit($menu, "|")
 		Local $ok

@@ -12,8 +12,8 @@ card's output) and reads C:\\BENCH\\RESULTS from the disk copy afterwards.
 
   paced    real time, as a user runs it: the speed trace shows whether the host
            keeps up (for the clock ladder).
-  unpaced  held and stepped 1 emulated s at a time as fast as the host goes:
-           emulated time over wall time is the host's headroom (for A/B builds).
+  unpaced  fast forward, as fast as the host goes: emulated time over wall time
+           is the host's headroom (for A/B builds).
 
 Writes <out>/<run id>/run.json with the scores, each guest step in emulated
 seconds, and speed over each test's begin..end window.
@@ -26,46 +26,95 @@ import statistics
 import sys
 import time
 
+import dos
 import scores
 import w98
 
 # Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
 CLOCKS = {350: '3.5', 400: '4', 450: '4.5'}
 
-# Named sets of tests run in one boot. quick: one short test per kind of load (x87
-# integer/FPU, Glide/OpenGL game, Direct3D with software T&L), ~1.5 min a run
-# unpaced, for checking a change while iterating; full: the long runs, for final
-# numbers.
-PRESETS = {
-    'quick': {'test': 'superpi,q3,3dmark2000', 'settle_s': 10,
-              'opts': {'superpi.digits': '256K', '3dmark2000.tests': 'cpu'}},
-    'full': {'test': 'superpi,prime95,cinebench,q3,unreal,3dmark2000', 'settle_s': 20,
-             'opts': {'superpi.digits': '1M', '3dmark2000.tests': 'all'}},
+# Each test's light and full variants ("<test>:light", "<test>:full"): the options
+# they set. light keeps the kind of load and drops repetition, for iterating; full
+# is the whole benchmark, for final numbers. A test given without a variant runs
+# with its own defaults (mostly the full benchmark).
+VARIANTS = {
+    'superpi': {'light': {'superpi.digits': '256K'}, 'full': {'superpi.digits': '1M'}},
+    # Prime95's benchmark: x87 FFTs, then trial factoring. light stops after the
+    # 512K..1024K FFTs (an FPU check in ~1/8 of the time); full runs it all.
+    'prime95': {'light': {'prime95.last': '1024K FFT length'}, 'full': {}},
+    'cinebench': {'light': {'cinebench.tests': 'raytracing'},
+                  'full': {'cinebench.tests': 'raytracing,shading_c4d'}},
+    'q3': {'light': {}, 'full': {}},
+    'unreal': {'light': {'unreal.cycles': '1'}, 'full': {'unreal.cycles': '2'}},
+    '3dmark99': {'light': {'3dmark99.tests': 'cpu'}, 'full': {'3dmark99.tests': 'all'}},
+    '3dmark2000': {'light': {'3dmark2000.tests': 'cpu'}, 'full': {'3dmark2000.tests': 'all'}},
+    'finalreality': {'light': {'finalreality.tests': 'robots,city'}, 'full': {'finalreality.tests': 'all'}},
+    'sandra': {'light': {'sandra.modules': 'CPUBench,CPUMMBench'},
+               'full': {'sandra.modules': 'CPUBench,CPUMMBench,MemBench,DriveBench'}},
+    # Real DOS before Windows (dos.py).
+    'dos': {'light': {'dos.tests': 'doom,quake'},
+            'full': {'dos.tests': 'doom,doommin,quake,quake640,pcpbench,pcpbench640,chris,chris640'}},
 }
+ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3dmark2000', 'finalreality', 'sandra']
+
+# Named sets of tests run in one boot.
+#   quick  one short test per kind of load: DOS games (real mode/DPMI), x87
+#          integer/FPU, Glide/OpenGL game, Direct3D with software T&L; ~2 min a
+#          run unpaced, for checking a change while iterating
+#   light  every benchmark, light variant
+#   full   every benchmark, full variant, for final numbers
+PRESETS = {
+    'quick': {'test': 'dos:light,superpi:light,prime95:light,q3,3dmark2000:light', 'settle_s': 10},
+    'light': {'test': ','.join(f'{t}:light' for t in ALL), 'settle_s': 10},
+    'full': {'test': ','.join(f'{t}:full' for t in ALL), 'settle_s': 20},
+}
+
+
+def expand(spec):
+    """'superpi:light,q3' -> ('superpi,q3', {'superpi.digits': '256K'}). dos:<a>+<b>
+    names DOS tests directly."""
+    tests, opts = [], {}
+    for t in spec.split(','):
+        name, _, variant = t.strip().partition(':')
+        if name == 'dos' and variant and variant not in ('light', 'full'):
+            opts['dos.tests'] = variant.replace('+', ',')
+        elif variant:
+            if variant not in VARIANTS.get(name, {}):
+                sys.exit(f'{name} has no variant "{variant}"; it has: {", ".join(VARIANTS.get(name, {})) or "none"}')
+            opts.update(VARIANTS[name][variant])
+        tests.append(name)
+    return ','.join(tests), opts
 
 
 def watch(a, mode, timeout_ms):
     """Run until Windows powers off (86Box closes the socket) or the timeout.
-    Returns (trace [(wall s, emulated ms, speed %)], ended by power-off?)."""
+    Returns (trace [(wall s, emulated ms, speed %)], ended by power-off?, epoch).
+
+    paced runs in real time; unpaced in fast forward (ff on), as fast as the host
+    goes. Both are one release from held, so 86Box syncs the guest's RTC to the
+    host clock once, at that moment, and from then on it runs on emulated time
+    (86Box resyncs it whenever emulation resumes: stepping would keep it on wall
+    time). epoch is the host time the guest's clock started from: a guest clock
+    reading minus epoch is emulated time, to the RTC's whole second."""
     trace = []
+    if mode == 'unpaced':
+        a.cmd('ff on')
     t0 = time.time()
-    if mode == 'paced':
-        a.cmd('release')
+    r = a.cmd('release')
+    epoch = float(int(time.time())) - r.get('ms', 0) / 1000  # nvr_time_sync uses whole seconds
+    last = (0.0, r.get('ms', 0))
     try:
         while True:
-            if mode == 'paced':
-                time.sleep(1.0)
-                r = a.cmd('info')
-                trace.append((time.time() - t0, r['ms'], r.get('speed_percent')))
-            else:
-                w = time.time()
-                r = a.cmd('step 1000')
-                dt = time.time() - w
-                trace.append((time.time() - t0, r['ms'], round(100.0 / dt, 1) if dt > 0 else None))
+            time.sleep(0.5)
+            r = a.cmd('info')
+            w = time.time() - t0
+            dw, dms = w - last[0], r['ms'] - last[1]
+            trace.append((w, r['ms'], round(dms / dw / 10, 1) if dw > 0 else None))
+            last = (w, r['ms'])
             if r['ms'] >= timeout_ms:
-                return trace, False
+                return trace, False, epoch
     except EOFError:
-        return trace, True
+        return trace, True, epoch
 
 
 def window_stats(trace, begin_ms, end_ms):
@@ -80,22 +129,21 @@ def window_stats(trace, begin_ms, end_ms):
             'wall_s': round(walls[-1][0] - walls[0][0], 1) if len(walls) > 1 else None}
 
 
-def guest_ms(clock, launched):
-    """A guest clock reading ('YYYY-MM-DD HH:MM:SS.mmm', local time) in emulated ms.
-    With time sync on, 86Box sets the guest clock from the host's at start-up and it
-    then runs on emulated time, so its distance from the launch time is emulated
-    time (to about a second: the clock is set at whole seconds)."""
+def guest_ms(clock, epoch):
+    """A guest clock reading ('YYYY-MM-DD HH:MM:SS.mmm', local time) in emulated ms:
+    see watch() for epoch."""
     try:
         t = datetime.datetime.strptime(clock, '%Y-%m-%d %H:%M:%S.%f').timestamp()
     except ValueError:
         return None
-    return round((t - launched) * 1000)
+    return round((t - epoch) * 1000)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('golden')
-    ap.add_argument('test', help='a test, tests separated by commas, or a preset: ' + ', '.join(PRESETS))
+    ap.add_argument('test', help='a test or tests separated by commas, each as <test> or <test>:light|full, '
+                    'or a preset: ' + ', '.join(PRESETS))
     ap.add_argument('--bin', default='integration')
     ap.add_argument('--mode', choices=['paced', 'unpaced'], default='paced')
     ap.add_argument('--opt', action='append', default=[], help='section.key=value for JOB.INI')
@@ -113,9 +161,9 @@ def main():
     binary = w98.resolve_binary(args.bin)
     manifest = json.load(open(os.path.join(args.golden, 'manifest.json')))
     preset = PRESETS.get(args.test, {})
-    name = args.test.replace(',', '+')
-    tests = preset.get('test', args.test)
-    opts = {**preset.get('opts', {}), **dict(o.split('=', 1) for o in args.opt)}
+    name = args.test.replace(',', '+').replace(':', '-')
+    tests, variant_opts = expand(preset.get('test', args.test))
+    opts = {**variant_opts, **dict(o.split('=', 1) for o in args.opt)}
     if args.settle_s is None:
         args.settle_s = preset.get('settle_s', 20)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
@@ -131,7 +179,19 @@ def main():
     # The golden image holds the prep settings; the runner and tests come from this
     # checkout, so a new or fixed test needs no new golden image.
     w98.install_guest(img)
-    w98.put_text(img, w98.job_ini(tests, settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
+    # dos:<test>+<test> (or dos, for [dos] tests) runs in real DOS before Windows
+    # starts, whatever its place in the list; the guest runner gets the rest.
+    guest_tests, dos_tests = [], []
+    for t in tests.split(','):
+        if t == 'dos':
+            dos_tests += opts.get('dos.tests', 'doom,quake').split(',')
+        else:
+            guest_tests.append(t)
+    if dos_tests:
+        dos.prepare(img, dos_tests)
+    if not guest_tests:
+        guest_tests, opts = ['idle'], {**opts, 'idle.seconds': '1'}
+    w98.put_text(img, w98.job_ini(','.join(guest_tests), settle_s=args.settle_s, options=opts), '::/BENCH/JOB.INI')
 
     print(f'{run_id}: booting with {binary}')
     proc, a, launched = w98.start_86box(binary, d, hold=True)
@@ -141,7 +201,7 @@ def main():
             a.cmd('quit')
             sys.exit(f'86Box refused "{c}": {r.get("error")}')
     t = time.time()
-    trace, powered_off = watch(a, args.mode, args.timeout_s * 1000)
+    trace, powered_off, epoch = watch(a, args.mode, args.timeout_s * 1000)
     wall = time.time() - t
     if not powered_off:
         a.cmd(f'screenshot {d}/timeout.png')
@@ -154,8 +214,20 @@ def main():
     got = w98.get_dir(img, '::/BENCH/RESULTS', res)
     result = w98.read_ini(os.path.join(res, 'RESULT.INI'))
     steps = w98.read_steps(os.path.join(res, 'STEPS.TXT'))
+    if dos_tests:
+        got_dos = w98.get_dir(img, '::/BENCH/DOSRES', res)
+        files = {f.upper(): open(os.path.join(res, f), encoding='cp437', errors='replace').read()
+                 for f in os.listdir(res) if f.upper().endswith('.TXT')} if got_dos else {}
+        steps = dos.steps(files.get('DOSTIME.TXT', '')) + steps
+        result.update(dos.results(files))
+        if not got_dos:
+            result['dos_error'] = 'no C:\\BENCH\\DOSRES'
     for s in steps:
-        s['emulated_ms'] = guest_ms(s['clock'], launched)
+        s['emulated_ms'] = guest_ms(s['clock'], epoch)
+
+    # Reports the tests copied into RESULTS, parsed on the host.
+    for k, v in scores.parse_files(res).items():
+        result.setdefault(k, v)
 
     # Scores only shown on screen: OCR of the frames in the guest's show windows.
     ocr_text, ocr_results = scores.read(d, steps)

@@ -8,7 +8,51 @@ The guest and the host share nothing while the guest runs. The host writes
 `C:\BENCH\JOB.INI` into the run's disk copy before boot and reads
 `C:\BENCH\RESULTS` from it after Windows powers off; meanwhile it only watches
 (speed, screenshots, 86Box's recording of the sound card's output). No serial
-port, no network, no access to guest memory.
+port, no network, no access to guest memory, no keys or clicks sent in.
+
+## Start here: bench.py
+
+```
+python3 bench.py list                                  # tests, variants, presets, builds
+python3 bench.py run quick                             # ~2 min: checking a change
+python3 bench.py run full --bin base --rounds 3        # final numbers for one build
+python3 bench.py compare quick                         # base vs integration, interleaved
+python3 bench.py compare full --builds base,integration,softfloat,dispatch-slice,pgo --rounds 2
+python3 bench.py run superpi:light,dos:doom+quake      # any tests, any variants
+python3 bench.py build perf/pgo --name pgo             # worktree wt/pgo + build/pgo
+python3 bench.py summary runs/<folder>
+```
+
+Every benchmark has a `light` variant (the same kind of load, less repetition: for
+iterating) and a `full` one (the whole benchmark: for final numbers):
+
+| Test | light | full |
+|---|---|---|
+| `dos` | Doom max details, Quake 320x200 | + Doom min details, Quake 640x480, PC Player 320/640, Chris's 3D 320/640 |
+| `superpi` | 256K digits | 1M digits |
+| `prime95` | FFTs 512K..1024K (x87) | all FFTs 512K..4096K and trial factoring |
+| `cinebench` | raytracing | raytracing, shading (C4D) |
+| `q3` | demo four | demo four |
+| `unreal` | 1 flyby cycle | 2 cycles |
+| `3dmark99` | Synthetic CPU 3D Speed | all 26 tests |
+| `3dmark2000` | CPU Speed | all 22 tests |
+| `finalreality` | Robots, City scene | all 8 tests |
+| `sandra` | CPU, CPU multimedia | + memory, drives |
+
+Presets, each one boot:
+
+| Preset | Tests | Unpaced on the M6 | Use |
+|---|---|---|---|
+| `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | see below | checking a change while iterating |
+| `light` | every test, light | see below | a broader check |
+| `full` | every test, full | see below | final numbers; Prime95's full run is the FPU check |
+
+`compare` runs the builds in turn (A B C A B C ...) and prints each result and
+each test window's speed for every build, with the difference from the first;
+differences inside the runs' spread are not marked. Unpaced, only wall time and
+speed % are host speed: the guest's own scores see emulated time (Quake III's fps
+even drops when the host runs ahead of the Voodoo threads), so a difference there
+is marked "changed" (the guest behaved differently), not better or worse.
 
 ## Requirements
 
@@ -48,38 +92,21 @@ python3 run.py <golden folder> <test> [--bin integration] [--mode paced|unpaced]
 
 - `paced`: real time, as a user runs it; the speed trace (86Box's speed every
   second) shows whether the host keeps up. For the clock ladder.
-- `unpaced`: held and stepped one emulated second at a time as fast as the host
-  goes; the speed is the host's headroom. For comparing builds.
+- `unpaced`: fast forward (`ff on`), as fast as the host goes; the speed
+  (emulated ms over wall ms, sampled every 0.5 s) is the host's headroom. For
+  comparing builds.
 
 Each run folder has `run.json` (scores, every guest step in emulated time, speed
 over each test's begin..end window, build commit, golden SHA-256, host), the
-runner's `results/`, a frame every 15 emulated seconds in `frames/`, and the
+runner's `results/`, a frame every 5 emulated seconds in `frames/`, and the
 sound streams in `audio/`. The disk copy is deleted unless `--keep-disk`.
 
-Guest step times come from the guest clock: 86Box sets it from the host clock at
-start-up (time sync on) and it then runs on emulated time, so its distance from
-the launch time is emulated time, to about a second.
-
-## Iterating: quick, full and A/B
-
-A test name can be a single test, several separated by commas (run in that order
-in one boot), or a preset:
-
-| Preset | Tests | Unpaced on the M6 | Use |
-|---|---|---|---|
-| `quick` | `superpi` 256K, `q3`, `3dmark2000` CPU Speed | ~1.5 min a run | checking a change while iterating |
-| `full` | `superpi` 1M, `prime95`, `cinebench`, `q3`, `unreal`, `3dmark2000` all 22 tests | ~11 min a run | final numbers |
-
-```
-python3 ab.py <golden> [--a base] [--b integration] [--test quick] [--rounds 2]
-```
-
-runs the test on A and B in turn (A B A B ...) and prints each result and test
-window's speed for both, with B's difference from A; differences inside the runs'
-spread are not marked. Unpaced, only wall time and speed % are host speed: the
-guest's own scores see emulated time (Quake III's fps even drops when the host
-runs ahead of the Voodoo threads), so a difference there is marked "changed" (the
-guest behaved differently), not better or worse. Quick, 2 rounds: about 6 min.
+Guest step times come from the guest clock. With time sync on, 86Box sets the
+RTC from the host clock whenever emulation resumes (`src/runctl.c`), so a run is
+one release from held, in both modes: the RTC is set once and then runs on
+emulated time, and a guest clock reading minus that moment is emulated time, to
+the RTC's whole second. (Stepping, `step 1000` in a loop, resyncs it every
+emulated second and puts the guest clock on wall time.)
 
 ## The 86Box window
 
@@ -100,6 +127,10 @@ typing during a run can still disturb it.
 | `cinebench` | Cinebench 2000 `[cinebench] tests=raytracing,shading_c4d` (and `shading_gl`), clicked at fixed points of its window | `cb_<test>` (CB, from its Result To Clipboard report), `cb_<test>_ms`; `CINEBENCH.TXT` |
 | `unreal` | Unreal 226 (Glide) `timedemo 1 0 <cycles>` on the intro flyby, typed on its command line | `unreal_c<n>_fps`, `_frames`, `_seconds` per cycle, `unreal_fps`; `UNREAL.LOG` |
 | `3dmark2000` | 3DMark2000 Pro custom benchmark, `[3dmark2000] tests=all` or groups `game1,game2,cpu,fill,poly,texture,bump,quality`; 1024x768 16-bit, title screens off (`titles=1` keeps them) | every RESULTS row of Show Details: `3dm_score`, `3dm_cpu_speed`, `3dm_game_1_helicopter_low_detail`, ...; `3dm_ms`; `3DMARK2000.TXT` |
+| `3dmark99` | 3DMark 99 Max Pro, `[3dmark99] tests=all` or groups `game1,game2,cpu,fill,texture,filter,polygons,quality,bump`; 800x600 16-bit, title screens off | `3dm99_score` (3DMarks, with both game tests), `3dm99_cpu` (CPU 3DMarks), `3dm99_ms`. The per-test numbers are only in its Result Browser's grid, which AutoIt cannot read |
+| `finalreality` | Final Reality 1.01 Advanced Options, `[finalreality] tests=all` or `blur,chaos,pixel25,robots,fill,city,transfer2d,transfer3d`; once each, sound off | `fr_score` (Reality marks, with all 8), `fr_3d`, `fr_2d`, `fr_bus`, each test's raw speed (`fr_robots_fps`, `fr_fill_mpixels`, ...), `fr_ms`; `FR.TXT` (its results tabs, parsed by `scores.parse_fr`) |
+| `sandra` | SiSoft Sandra 2001 Pro batch report (`sandra /r`), `[sandra] modules=CPUBench,CPUMMBench,MemBench` (also `DriveBench`, `VideoBench`, `CDROMBench`) | this machine's line of each module (`sandra_cpu_dhrystone_alu`, `sandra_cpu_whetstone_fpu`, `sandra_memory_int_alu_ram_bandwidth`, ...) and the breakdowns, `sandra_ms`; `SANDRA.TXT` (parsed by `scores.parse_sandra`) |
+| `dos` | real DOS before Windows (see below), `[dos] tests=doom,quake` or `dos:doom+quake` | `dos_<test>_fps`; `<TEST>.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |
 | `prep` | the golden image's one-time settings (golden.py only) | `prep=done` |
@@ -108,6 +139,29 @@ A new test is `guest/TESTS/<NAME>.AU3` with a `Test<Name>()` function, plus an
 `#include` and a `Case` in `RunTest` in `guest/RUNNER.AU3`. run.py copies `guest/` from the
 checkout into every run's disk copy (run.json records its hash and the suite
 commit), so only a change to the prep settings needs a new golden image.
+
+## DOS benchmarks (dos.py)
+
+PhilsComputerLab's DOS Benchmark Pack (`C:\dosbench`) runs in real DOS mode, as
+F8 > "Command prompt only" would boot it, still with nothing sent to the guest:
+in the run's own disk copy (never the golden image) `MSDOS.SYS` gets `BootGUI=0`
+and `AUTOEXEC.BAT` calls `C:\BENCH\DOSBENCH.BAT`, then `WIN`. Windows then starts
+as usual and the runner does the rest of the job, so `dos` can be combined with
+any other test (it always runs first). Results come from `C:\BENCH\DOSRES`.
+
+| DOS test | Program | Result |
+|---|---|---|
+| `doom`, `doommin` | Doom 1.9 shareware `-timedemo demo3`, max / min details | `35 * gametics / realtics` |
+| `quake`, `quake640` | Quake 1.06 `+timedemo demo1`, 320x200 / 640x480 (VESA) | its timedemo line (`-condebug`) |
+| `pcpbench`, `pcpbench640` | PC Player benchmark `/once`, VGA / VESA 101 | its "fps" line |
+| `chris`, `chris640` | Chris's 3D benchmark, 320x200 / 640x480 | OCR of its score screen |
+
+Quake stays in its demo loop after a timedemo: a config waits out the demo's
+frames (`wait` is one frame; nested aliases, since 1300 of them overflow Quake's
+command buffer) and quits from the console. Each test's screen is held 9 s for
+the OCR. Timestamps come from `RTCTIME.COM` (87 bytes of 8086 code assembled by
+dos.py), which prints the CMOS clock at its next tick: DOS's own clock counts
+timer ticks, and Doom and Quake reprogram the timer.
 
 ## Scores on the screen
 
@@ -135,7 +189,12 @@ each test window's speed as mean, min, max and coefficient of variation.
 - `IniRead` strips the quotes around a value: give paths with spaces in their
   8.3 form in job options (`C:\PROGRA~1\SUPER_PI\SUPER_PI.EXE`).
 - A script error opens a modal dialog and the guest never powers off: the run
-  ends at its timeout with `timeout.png` showing the error.
+  ends at its timeout with `timeout.png` showing the error. The runner includes
+  every test, so a syntax error in any test file stops every run.
+- No `? :` operator: `If ... Then ... Else`.
+- Programs a test leaves open can stop Windows' shutdown with a "save changes?"
+  prompt: the runner powers off with force (`Shutdown(13)`), after the results
+  are written.
 
 ## First results (Apple M6, December 2026)
 
