@@ -31,7 +31,10 @@ import scores
 import w98
 
 # Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
-CLOCKS = {350: '3.5', 400: '4', 450: '4.5'}
+# Pentium II Deschutes on the P3B-F's 100 MHz bus: MHz -> multiplier. 500 and up are
+# the overclocked entries of perf/deschutes-ladder; other builds don't have them.
+CLOCKS = {350: '3.5', 400: '4', 450: '4.5', 500: '5', 550: '5.5', 600: '6', 650: '6.5', 700: '7',
+          750: '7.5', 800: '8'}
 
 # Each test's light and full variants ("<test>:light", "<test>:full"): the options
 # they set. light keeps the kind of load and drops repetition, for iterating; full
@@ -218,6 +221,12 @@ def main():
 
     print(f'{run_id}: booting with {binary}')
     proc, a, launched = w98.start_86box(binary, d, hold=True)
+    # 86Box quietly picks another CPU when none matches the configured speed and
+    # multiplier (a build without the overclocked entries): check what it runs.
+    hz = a.cmd('info').get('cpu_hz')
+    if hz != args.mhz * 1000000:
+        a.cmd('quit')
+        sys.exit(f'{binary} runs the CPU at {hz} Hz, not {args.mhz} MHz: this build lacks that clock')
     for c in (f'audio start {d}/audio', f'record start {args.frame_ms} {d}/frames'):
         r = a.cmd(c)
         if not r.get('ok'):
