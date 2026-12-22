@@ -146,6 +146,19 @@ enum {
 
     IREG_x87_operandx,
 
+    /*The temporaries again, for an instruction compiled in place of a call
+      (codegen_reg_in_place), and one to make IREG_COUNT a multiple of 8*/
+    IREG_in_place_temp0,
+    IREG_in_place_temp1,
+    IREG_in_place_temp2,
+    IREG_in_place_temp3,
+
+    IREG_in_place_temp0d,
+    IREG_in_place_temp1d,
+    IREG_in_place_temp2d,
+
+    IREG_in_place_spare,
+
     IREG_COUNT,
 
     IREG_INVALID = 255,
@@ -330,8 +343,9 @@ ireg_is_permanent(int reg)
 #define REG_FLAGS_DEAD (1 << 1)
 
 typedef struct {
-    /*Refcount of pending reads on this register version*/
-    uint8_t refcount;
+    /*Refcount of pending reads on this register version. Wider than
+      REG_REFCOUNT_MAX needs: the uncounted reads come on top*/
+    uint16_t refcount;
     /*Flags*/
     uint8_t flags;
     /*Reads in refcount made by uops standing in for a C call that reads
@@ -370,6 +384,24 @@ extern int max_version_refcount;
 #define REG_VERSION_MAX  250
 #define REG_REFCOUNT_MAX 250
 
+/*Set while the uops generated stand in for a C call that reads and writes no
+  register: their reads are left out of the counts that end the block and
+  limit unrolling, and their temporaries are registers of their own
+  (IREG_in_place_temp0), left out too, which only such uops write. The
+  versions and counts of every other register stay as they were with the
+  call. The stand-in must check that its own temporaries have versions left:
+  past REG_VERSION_MAX nothing ends the block for them*/
+extern int codegen_reg_in_place;
+
+/*The register that stands for the temporary reg there*/
+#define IREG_in_place(reg) ((reg) - IREG_temp0 + IREG_in_place_temp0)
+
+static inline int
+codegen_reg_is_temp(int reg)
+{
+    return (IREG_GET_REG(reg) >= IREG_temp0) && (IREG_GET_REG(reg) <= IREG_temp2d);
+}
+
 static inline ir_reg_t
 codegen_reg_read(int reg)
 {
@@ -380,12 +412,16 @@ codegen_reg_read(int reg)
     if (IREG_GET_REG(reg) == IREG_INVALID)
         fatal("codegen_reg_read - IREG_INVALID\n");
 #endif
+    if (codegen_reg_in_place && codegen_reg_is_temp(reg))
+        reg = IREG_in_place(reg);
     reg_touched[IREG_GET_REG(reg) >> 6] |= 1ull << (IREG_GET_REG(reg) & 0x3f);
     ireg.reg       = reg;
     ireg.version   = reg_last_version[IREG_GET_REG(reg)];
     version        = &reg_version[IREG_GET_REG(ireg.reg)][ireg.version];
     version->flags = 0;
     version->refcount++;
+    if (codegen_reg_in_place)
+        version->uncounted++;
 #ifndef RELEASE_BUILD
     if (!version->refcount)
         fatal("codegen_reg_read - refcount overflow\n");
@@ -433,8 +469,19 @@ static inline ir_reg_t
 codegen_reg_write(int reg, int uop_nr)
 {
     ir_reg_t       ireg;
-    int            last_version = reg_last_version[IREG_GET_REG(reg)];
+    int            last_version;
     reg_version_t *version;
+
+    if (codegen_reg_in_place) {
+#ifndef RELEASE_BUILD
+        if (!codegen_reg_is_temp(reg))
+            fatal("codegen_reg_write - register %i written in place of a call\n", IREG_GET_REG(reg));
+        if (reg_last_version[IREG_GET_REG(IREG_in_place(reg))] >= REG_VERSION_MAX)
+            fatal("codegen_reg_write - out of versions in place of a call\n");
+#endif
+        reg = IREG_in_place(reg);
+    }
+    last_version = reg_last_version[IREG_GET_REG(reg)];
 
     reg_touched[IREG_GET_REG(reg) >> 6] |= 1ull << (IREG_GET_REG(reg) & 0x3f);
     if ((unsigned) (IREG_GET_REG(reg) - IREG_tag0) < 8) {
@@ -458,10 +505,12 @@ codegen_reg_write(int reg, int uop_nr)
 
     reg_last_version[IREG_GET_REG(reg)]++;
 
-    if (reg_last_version[IREG_GET_REG(reg)] > REG_VERSION_MAX)
-        CPU_BLOCK_END();
-    if (reg_last_version[IREG_GET_REG(reg)] > max_version_refcount)
-        max_version_refcount = reg_last_version[IREG_GET_REG(reg)];
+    if (!codegen_reg_in_place) {
+        if (reg_last_version[IREG_GET_REG(reg)] > REG_VERSION_MAX)
+            CPU_BLOCK_END();
+        if (reg_last_version[IREG_GET_REG(reg)] > max_version_refcount)
+            max_version_refcount = reg_last_version[IREG_GET_REG(reg)];
+    }
 
     version             = &reg_version[IREG_GET_REG(reg)][ireg.version];
     version->refcount   = 0;
