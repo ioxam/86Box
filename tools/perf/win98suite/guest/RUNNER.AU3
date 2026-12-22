@@ -26,6 +26,7 @@
 #include "C:\BENCH\TESTS\3DMARK99.AU3"
 #include "C:\BENCH\TESTS\FINALR.AU3"
 #include "C:\BENCH\TESTS\WINBENCH.AU3"
+#include "C:\BENCH\TESTS\AIDA64.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -149,6 +150,8 @@ Func RunTest($name)
 			TestFinalReality()
 		Case "winbench"
 			TestWinBench()
+		Case "aida64"
+			TestAida64()
 		Case Else
 			Result("error", "unknown test '" & $name & "'")
 	EndSwitch

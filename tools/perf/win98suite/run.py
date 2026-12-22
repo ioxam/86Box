@@ -60,12 +60,15 @@ VARIANTS = {
     # WinMark repeat what the CPU and FPU tests measure; Disk WinMark measures the
     # host's file cache.
     'winbench': {'light': {'winbench.tests': 'business'}, 'full': {'winbench.tests': 'business,highend'}},
+    # AIDA64's stability test: CPU, FPU, caches and memory loaded at once for a fixed
+    # guest time, checked by AIDA64. No score: compare the speed over its window.
+    'aida64': {'light': {'aida64.seconds': '60'}, 'full': {'aida64.seconds': '300'}},
     # Real DOS before Windows (dos.py).
     'dos': {'light': {'dos.tests': 'doom,quake'},
             'full': {'dos.tests': 'doom,doommin,quake,quake640,pcpbench,pcpbench640,chris,chris640'}},
 }
 ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3dmark2000', 'finalreality', 'sandra',
-       'winbench']
+       'winbench', 'aida64']
 
 # Named sets of tests run in one boot.
 #   cpu    integer/MMX/raytracing only, ~1 min a run, for CPU work

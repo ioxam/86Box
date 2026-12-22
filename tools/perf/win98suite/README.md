@@ -43,6 +43,7 @@ iterating) and a `full` one (the whole benchmark: for final numbers):
 | `finalreality` | Robots, City scene | all 8 tests |
 | `sandra` | CPU, CPU multimedia | + memory, drives |
 | `winbench` | Business Graphics WinMark 99 | + High-End Graphics WinMark 99 |
+| `aida64` | stability test, 60 guest s: CPU, FPU, caches and memory at once | the same, 300 s |
 
 Presets, each one boot:
 
@@ -149,6 +150,7 @@ typing during a run can still disturb it.
 | `finalreality` | Final Reality 1.01 Advanced Options, `[finalreality] tests=all` or `blur,chaos,pixel25,robots,fill,city,transfer2d,transfer3d`; once each, sound off | `fr_score` (Reality marks, with all 8), `fr_3d`, `fr_2d`, `fr_bus`, each test's raw speed (`fr_robots_fps`, `fr_fill_mpixels`, ...), `fr_ms`; `FR.TXT` (its results tabs, parsed by `scores.parse_fr`) |
 | `sandra` | SiSoft Sandra 2001 Pro batch report (`sandra /r`), `[sandra] modules=CPUBench,CPUMMBench,MemBench` (also `DriveBench`, `VideoBench`, `CDROMBench`) | this machine's line of each module (`sandra_cpu_dhrystone_alu`, `sandra_cpu_whetstone_fpu`, `sandra_memory_int_alu_ram_bandwidth`, ...) and the breakdowns, `sandra_ms`; `SANDRA.TXT` (parsed by `scores.parse_sandra`) |
 | `winbench` | WinBench 99 1.0 batch mode (`ZDBUI32 /auto=<.zdr>`), `[winbench] tests=business` or groups `business,highend,cpu,fpu,disk`; clicks through its System Configuration Problem wizard (the taskbar is always on top). Only the Graphics WinMarks are in the presets: Windows GDI drawing through the Voodoo3's 2D engine, which nothing else covers. CPUmark 99 (~6 emulated min) and FPU WinMark repeat the CPU and FPU tests; Disk WinMark measures the host's file cache | `winbench_business_graphics_winmark_99`, `winbench_high_end_graphics_winmark_99`, the High-End applications (`winbench_he_photoshop_4_0`, ...), `winbench_ms`; `WINBENCH.TXT` (its text exports, parsed by `scores.parse_winbench`) |
+| `aida64` | AIDA64 Extreme 5.99's System Stability Test for a fixed guest time (`aida64.seconds`, `aida64.stress=cpu,fpu,cache,memory`). AIDA64 checks its own results. No score: the measure is the speed over the window, as `aida64 speed %` | `aida64_stress` (ok or failed), AIDA64.TXT |
 | `dos` | real DOS before Windows (see below), `[dos] tests=doom,quake` or `dos:doom+quake` | `dos_<test>_fps`; `<TEST>.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |
