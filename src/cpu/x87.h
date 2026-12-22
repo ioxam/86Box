@@ -274,7 +274,8 @@ i387cw_to_sf_status(uint16_t control_word)
    the store leaves once the write is done, with SF_JIT_STORE_FERR when
    x87_ferr_store_done has an exception to raise then, or SF_JIT_STORE_SKIP
    when nothing is written; SF_JIT_STORE_POP pops the stack after the write
-   too */
+   too. fast: FLD or FST(P) m64, which the block makes itself for the
+   common values */
 #define SF_JIT_STORE      1
 #define SF_JIT_STORE_POP  2
 #define SF_JIT_STORE_SKIP (-1)
@@ -283,6 +284,7 @@ typedef struct sf_jit_op_t {
     int (*fn)(uint32_t fetchdat);
     int size;
     int store;
+    int fast;
 } sf_jit_op_t;
 const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
 extern uint64_t    sf_jit_operand;
