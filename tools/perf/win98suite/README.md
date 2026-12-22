@@ -51,8 +51,8 @@ Presets, each one boot:
 | `cpu` | `dos:light`, `sandra:light`, `cinebench:light` | ~1 min a run | CPU and recompiler work: no FPU- or Voodoo-bound tests |
 | `quick` | `dos:light`, `superpi:light`, `prime95:light`, `q3`, `3dmark2000:light` | ~2 min a run (324 emulated s) | checking a change while iterating |
 | `light` | every test, light | ~5.5 min (836 emulated s) | a broader check |
-| `full` | every test, full | ~17.5 min (~2640 emulated s) | final numbers; Prime95's full run is the FPU check |
-| `fpu-fast` | `superpi:light`, `prime95:light`, `sandra:light`, `cinebench:light` | ~2–3 min | FPU iteration (recompiler x87, or `--softfloat`); Prime95 catches x87 errors |
+| `full` | every test, full | ~17.5 min (~2640 emulated s) | final numbers |
+| `fpu-fast` | `superpi:light`, `prime95:light`, `sandra:light`, `cinebench:light` | ~2–3 min | FPU iteration (recompiler x87, or `--softfloat`) |
 | `fpu` | `dos:light`, `superpi:full`, `prime95:full`, `cinebench:full`, `q3`, `3dmark99:light`, `3dmark2000:light` | | FPU work; with `--softfloat` |
 
 The VM uses the recompiler's x87 (host doubles), 86Box's default. `--softfloat`
@@ -141,7 +141,7 @@ typing during a run can still disturb it.
 |---|---|---|
 | `q3` | Quake III Arena 1.32 `timedemo` (`[q3] demo=four`) | `q3_frames`, `q3_seconds`, `q3_fps`; `Q3CONSOLE.LOG`, `Q3CONFIG.CFG` |
 | `superpi` | Super PI 1.1e, `[superpi] digits=1M` (16K..32M) | `superpi_ms` (guest GetTickCount, start to finish), `superpi_rec_s` (Super PI's own, whole seconds); `PI_REC.TXT` |
-| `prime95` | Prime95 24.14 Options > Benchmark: FFTs 512K..4096K, trial factoring 58..67 bits (x87) | `p95_fft_<size>_ms`, `p95_tf_<bits>_ms` (Prime95's RDTSC times), `p95_fft_sum_ms`, `p95_ms`; `P95RESULTS.TXT` |
+| `prime95` | Prime95 24.14 Options > Benchmark: FFTs 512K..4096K, trial factoring 58..67 bits (x87) | `p95_fft_<size>_ms`, `p95_tf_<bits>_ms` (Prime95's RDTSC times), `p95_fft_sum_ms`, `p95_ms`; `P95RESULTS.TXT`. `prime95:check` runs its torture test instead, the suite's x87 accuracy check: the 1024K FFT length (~20 emulated min, at ~0.6x real time with softfloat), `p95_selftest=ok` or `failed`. For `--softfloat`: the default FPU fails it at once (rounding error 14), as its registers are host doubles; `P95TORTR.TXT` |
 | `cinebench` | Cinebench 2000 `[cinebench] tests=raytracing,shading_c4d` (and `shading_gl`), clicked at fixed points of its window | `cb_<test>` (CB, from its Result To Clipboard report), `cb_<test>_ms`; `CINEBENCH.TXT` |
 | `unreal` | Unreal 226 (Glide) `timedemo 1 0 <cycles>` on the intro flyby, typed on its command line | `unreal_c<n>_fps`, `_frames`, `_seconds` per cycle, `unreal_fps`; `UNREAL.LOG` |
 | `3dmark2000` | 3DMark2000 Pro custom benchmark, `[3dmark2000] tests=all` or groups `game1,game2,cpu,fill,poly,texture,bump,quality`; 1024x768 16-bit, title screens off (`titles=1` keeps them) | every RESULTS row of Show Details: `3dm_score`, `3dm_cpu_speed`, `3dm_game_1_helicopter_low_detail`, ...; `3dm_ms`; `3DMARK2000.TXT` |

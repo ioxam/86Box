@@ -42,8 +42,10 @@ CLOCKS = {m: f'{m / 100:g}' for m in range(350, 1201, 50)}  # 350..450 stock; 50
 VARIANTS = {
     'superpi': {'light': {'superpi.digits': '256K'}, 'full': {'superpi.digits': '1M'}},
     # Prime95's benchmark: x87 FFTs, then trial factoring. light stops after the
-    # 512K..1024K FFTs (an FPU check in ~1/8 of the time); full runs it all.
-    'prime95': {'light': {'prime95.last': '1024K FFT length'}, 'full': {}},
+    # 512K..1024K FFTs (~1/8 of the time); full runs it all. The benchmark times the
+    # FFTs and checks nothing: check is Prime95's torture test, 1024K FFTs with known
+    # results (~20 emulated min). The default FPU fails it at once, for want of precision.
+    'prime95': {'light': {'prime95.last': '1024K FFT length'}, 'full': {}, 'check': {'prime95.torture': '1'}},
     'cinebench': {'light': {'cinebench.tests': 'raytracing'},
                   'full': {'cinebench.tests': 'raytracing,shading_c4d'}},
     'q3': {'light': {}, 'full': {}},
@@ -82,7 +84,7 @@ PRESETS = {
     # or Voodoo-bound tests: for iterating on the recompiler and the emulation thread.
     'cpu': {'test': 'dos:light,sandra:light,cinebench:light', 'settle_s': 10},
     # FPU iteration (~2-3 min): x87 throughput (Super Pi, Sandra Whetstone and
-    # FP multimedia, Cinebench) and Prime95's FFT self-check for x87 accuracy
+    # FP multimedia, Cinebench) and Prime95's FFTs; prime95:check checks x87 accuracy
     'fpu-fast': {'test': 'superpi:light,prime95:light,sandra:light,cinebench:light', 'settle_s': 10},
     'light': {'test': ','.join(f'{t}:light' for t in ALL), 'settle_s': 10},
     'full': {'test': ','.join(f'{t}:full' for t in ALL), 'settle_s': 20},
