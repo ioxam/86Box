@@ -269,10 +269,20 @@ i387cw_to_sf_status(uint16_t control_word)
 /* A softfloat instruction the recompiler compiles (codegen_ops_fpu_sf.c):
    the function past its operand fetch, and the operand's size in bytes, 0
    for a register form. A memory form's function reads the operand from
-   sf_jit_operand */
+   sf_jit_operand. A store's (store set) makes its work up to the write,
+   leaves the value to write in sf_jit_operand and answers the status word
+   the store leaves once the write is done, with SF_JIT_STORE_FERR when
+   x87_ferr_store_done has an exception to raise then, or SF_JIT_STORE_SKIP
+   when nothing is written; SF_JIT_STORE_POP pops the stack after the write
+   too */
+#define SF_JIT_STORE      1
+#define SF_JIT_STORE_POP  2
+#define SF_JIT_STORE_SKIP (-1)
+#define SF_JIT_STORE_FERR 0x10000
 typedef struct sf_jit_op_t {
     int (*fn)(uint32_t fetchdat);
     int size;
+    int store;
 } sf_jit_op_t;
 const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
 extern uint64_t    sf_jit_operand;
@@ -460,6 +470,7 @@ void x87_ferr_clear(void);
 void x87_ferr_loaded(int was_es, int es_now);
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 void x87_ferr_store_done(void);
+int  x87_ferr_store_held(void);
 void x87_legacy_status_es(int was_es, uint16_t op);
 void x87_sf_status_es(int was_es, uint16_t op);
 
