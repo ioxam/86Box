@@ -1023,35 +1023,46 @@ next_ins:
    is called as it is */
 uint64_t sf_jit_operand;
 
+/* One of 4 bytes or less, which the compiled code stored as 4: a host can't
+   forward them from that store to a load of all 8, which then waits for it */
+static __inline uint32_t
+sf_jit_operand_32(void)
+{
+    uint32_t operand;
+
+    memcpy(&operand, &sf_jit_operand, sizeof(operand));
+    return operand;
+}
+
 static int
 sf_jit_FADDs(uint32_t fetchdat)
 {
-    return sf_core_FADDs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FADDs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FMULs(uint32_t fetchdat)
 {
-    return sf_core_FMULs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FMULs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBs(uint32_t fetchdat)
 {
-    return sf_core_FSUBs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FSUBs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBRs(uint32_t fetchdat)
 {
-    return sf_core_FSUBRs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FSUBRs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIVs(uint32_t fetchdat)
 {
-    return sf_core_FDIVs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FDIVs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIVRs(uint32_t fetchdat)
 {
-    return sf_core_FDIVRs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FDIVRs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FADDd(uint32_t fetchdat)
@@ -1086,62 +1097,62 @@ sf_jit_FDIVRd(uint32_t fetchdat)
 static int
 sf_jit_FADDiw(uint32_t fetchdat)
 {
-    return sf_core_FADDiw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FADDiw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FMULiw(uint32_t fetchdat)
 {
-    return sf_core_FMULiw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FMULiw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBiw(uint32_t fetchdat)
 {
-    return sf_core_FSUBiw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FSUBiw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBRiw(uint32_t fetchdat)
 {
-    return sf_core_FSUBRiw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FSUBRiw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIViw(uint32_t fetchdat)
 {
-    return sf_core_FDIViw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FDIViw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIVRiw(uint32_t fetchdat)
 {
-    return sf_core_FDIVRiw(fetchdat, (uint16_t) sf_jit_operand);
+    return sf_core_FDIVRiw(fetchdat, (uint16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FADDil(uint32_t fetchdat)
 {
-    return sf_core_FADDil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FADDil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FMULil(uint32_t fetchdat)
 {
-    return sf_core_FMULil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FMULil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBil(uint32_t fetchdat)
 {
-    return sf_core_FSUBil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FSUBil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FSUBRil(uint32_t fetchdat)
 {
-    return sf_core_FSUBRil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FSUBRil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIVil(uint32_t fetchdat)
 {
-    return sf_core_FDIVil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FDIVil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FDIVRil(uint32_t fetchdat)
 {
-    return sf_core_FDIVRil(fetchdat, (uint32_t) sf_jit_operand);
+    return sf_core_FDIVRil(fetchdat, (uint32_t) sf_jit_operand_32());
 }
 
 /* The loads and stores (x87_ops_sf_load_store.h) */

@@ -345,6 +345,24 @@ sf_store_write(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, x86seg 
    is not guest state: nothing else reads it */
 static uint32_t sf_jit_store_sw;
 
+/* A value's two halves are stored as one on x86-64: a load of all 8 bytes
+   that follows can't be forwarded from two stores of 4, and waits for them.
+   On ARM64 the join costs more than it saves */
+#    if defined __aarch64__ || defined _M_ARM64
+#        define SF_JOIN_HALVES 0
+#    else
+#        define SF_JOIN_HALVES 1
+#    endif
+
+/* temp0_Q = hi:lo */
+static void
+sf_join(ir_data_t *ir, int lo, int hi)
+{
+    uop_MOVZX(ir, IREG_temp0_Q, lo);
+    uop_MOVZX(ir, IREG_temp1_Q, hi);
+    uop_PUNPCKLDQ(ir, IREG_temp0_Q, IREG_temp0_Q, IREG_temp1_Q);
+}
+
 /* FLD m64 of a normal double (biased exponent 1 to 7FEh) to an empty
    register: the block converts it itself, exactly as f64_to_extF80 does
    (the exponent rebiased by 16383 - 1023, the integer bit set, the fraction
@@ -417,8 +435,13 @@ sf_fld_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
     uop_OR_IMM(ir, IREG_temp1, IREG_temp1, 0x80000000);
     uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 11);
-    uop_STORE_PTR_IDX(ir, SF_SIGNIF, IREG_temp0, IREG_temp2, 4);
-    uop_STORE_PTR_IDX(ir, SF_SIGNIF_HI, IREG_temp0, IREG_temp1, 4);
+    if (SF_JOIN_HALVES) {
+        sf_join(ir, IREG_temp2, IREG_temp1);
+        uop_STORE_PTR_IDX(ir, SF_SIGNIF, IREG_temp0, IREG_temp0_Q, 8);
+    } else {
+        uop_STORE_PTR_IDX(ir, SF_SIGNIF, IREG_temp0, IREG_temp2, 4);
+        uop_STORE_PTR_IDX(ir, SF_SIGNIF_HI, IREG_temp0, IREG_temp1, 4);
+    }
     /* Nothing loaded either way at the join */
     uop_NOP_BARRIER(ir);
     uop_set_jump_dest(ir, jump_end);
@@ -486,13 +509,18 @@ sf_fst_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_SHL_IMM(ir, IREG_temp2, IREG_temp3, 1);
     uop_SHR_IMM(ir, IREG_temp2, IREG_temp2, 12);
     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
-    uop_STORE_PTR_REG(ir, SF_JIT_OPERAND_HI, IREG_temp1, 4);
     /* The low half: the fraction's next 32 bits */
     uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 21);
-    uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNIF, IREG_temp0, 4);
-    uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 11);
-    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
-    uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp1, 4);
+    uop_LOAD_PTR_IDX(ir, IREG_temp2, SF_SIGNIF, IREG_temp0, 4);
+    uop_SHR_IMM(ir, IREG_temp2, IREG_temp2, 11);
+    uop_OR(ir, IREG_temp2, IREG_temp2, IREG_temp3);
+    if (SF_JOIN_HALVES) {
+        sf_join(ir, IREG_temp2, IREG_temp1);
+        uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp0_Q, 8);
+    } else {
+        uop_STORE_PTR_REG(ir, SF_JIT_OPERAND_HI, IREG_temp1, 4);
+        uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp2, 4);
+    }
     /* The status word the store leaves: C1 cleared, no flag */
     uop_MOVZX_REG_PTR_16(ir, IREG_temp2, &fpu_state.swd);
     uop_AND_IMM(ir, IREG_temp2, IREG_temp2, ~FPU_SW_C1 & 0xffff);
@@ -584,7 +612,9 @@ sf_versions_left(int fast)
     return (reg_last_version[IREG_in_place(IREG_temp0)] + 12 <= REG_VERSION_MAX) &&
            (reg_last_version[IREG_in_place(IREG_temp1)] + (fast ? 32 : 14) <= REG_VERSION_MAX) &&
            (reg_last_version[IREG_in_place(IREG_temp2)] + 20 <= REG_VERSION_MAX) &&
-           (reg_last_version[IREG_in_place(IREG_temp3)] + 22 <= REG_VERSION_MAX);
+           (reg_last_version[IREG_in_place(IREG_temp3)] + 22 <= REG_VERSION_MAX) &&
+           (reg_last_version[IREG_in_place(IREG_temp0d)] + 6 <= REG_VERSION_MAX) &&
+           (reg_last_version[IREG_in_place(IREG_temp1d)] + 6 <= REG_VERSION_MAX);
 }
 
 /* The call of a softfloat instruction's handler, with the instruction's
