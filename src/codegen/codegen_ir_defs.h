@@ -512,6 +512,8 @@ typedef struct uop_t {
     int           jump_list_next;
     void         *jump_dest;
     uint32_t      pc;
+    int16_t       pg_role, pg_slot, pg_span;
+    int32_t       pg_d, pg_min;
 } uop_t;
 
 #define UOP_NR_MAX 4096

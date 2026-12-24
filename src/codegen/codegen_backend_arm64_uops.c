@@ -1594,6 +1594,43 @@ mem_inl_size(int kind)
     }
 }
 
+/*local prototype: a page group's host address, less its lowest offset, is in X9 or X10; 0: none*/
+static void
+pg_kill(codeblock_t *block)
+{
+    codegen_alloc(block, 8);
+    codegen_addlong(block, 0xaa1f03e9); /*MOV X9, XZR*/
+    codegen_addlong(block, 0xaa1f03ea); /*MOV X10, XZR*/
+}
+static void
+pg_lead(codeblock_t *block, const uop_t *uop, int entry_reg)
+{
+    int h = REG_X9 + uop->pg_slot, a = REG_W0;
+
+    if (uop->pg_min) {
+        host_arm64_SUB_IMM(block, REG_W5, REG_W0, -uop->pg_min);
+        a = REG_W5;
+    }
+    host_arm64_AND_IMM(block, REG_W4, a, 0xfff);
+    codegen_alloc(block, 12);
+    host_arm64_CMP_IMM(block, REG_W4, 0x1000 - uop->pg_span);
+    codegen_addlong(block, 0x8b000000 | (a << 16) | (entry_reg << 5) | h);                      /*ADD Xh, Xentry, Xa*/
+    codegen_addlong(block, 0x9a800000 | (31 << 16) | (9 << 12) | (h << 5) | h);                 /*CSEL Xh, Xh, XZR, LS*/
+}
+static uint32_t *
+pg_test(codeblock_t *block, const uop_t *uop)
+{
+    codegen_alloc(block, 4);
+    codegen_addlong(block, 0xf100001f | ((REG_X9 + uop->pg_slot) << 5)); /*CMP Xh, #0*/
+    return host_arm64_BEQ_(block);
+}
+static void
+pg_fp(codeblock_t *block, uint32_t op, int reg, const uop_t *uop, int shift)
+{
+    codegen_alloc(block, 4);
+    codegen_addlong(block, op | (((uop->pg_d - uop->pg_min) >> shift) << 10) | ((REG_X9 + uop->pg_slot) << 5) | reg);
+}
+
 /*A cold path, emitted after the block (codegen_mem_cold_emit). With more
   accesses in a block than entries, the rest get theirs in place, behind a
   branch over it.*/
@@ -1609,6 +1646,7 @@ typedef struct mem_cold_t {
     int                  store;
     int                  reg; /*Load destination, store source, or -1 for imm*/
     uint32_t             imm;
+    int                  pg;
 } mem_cold_t;
 
 static mem_cold_t mem_cold[MEM_COLD_MAX];
@@ -1732,10 +1770,11 @@ mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
 {
     if (cold->store)
         mem_cold_store_data(block, cold);
-    host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    host_arm64_call(block, cold->pg ? cold->rout : codegen_mem_routine_entry(cold->rout, 0));
     mem_cold_abort_exit(block, cold);
     if (!cold->store)
         mem_cold_load_result(block, cold, 0);
+    pg_kill(block);
 }
 
 /*A store with no entry for an aligned address goes straight to where the
@@ -1756,6 +1795,7 @@ mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
     codegen_alloc(block, 4);
     join = &block_write_data[block_pos];
     mem_cold_abort_exit(block, cold);
+    pg_kill(block);
     host_arm64_jump(block, (uintptr_t) cold->ret);
     if (misaligned) {
         codegen_alloc(block, 4);
@@ -1795,6 +1835,7 @@ mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
     join = &block_write_data[block_pos];
     mem_cold_abort_exit(block, cold);
     mem_cold_load_result(block, cold, 1);
+    pg_kill(block);
     host_arm64_jump(block, (uintptr_t) cold->ret);
     if (misaligned) {
         codegen_alloc(block, 4);
@@ -1824,6 +1865,7 @@ mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int sto
     cold->store  = store;
     cold->reg    = reg;
     cold->imm    = imm;
+    cold->pg     = (uop->pg_role == 2);
     if (cold != &local) {
         cold->ret = &block_write_data[block_pos];
         return;
@@ -1849,7 +1891,10 @@ codegen_mem_cold_emit(codeblock_t *block)
     for (int c = 0; c < nr_mem_cold; c++) {
         codegen_alloc(block, 4);
         host_arm64_branch_set_offset(mem_cold[c].branch, &block_write_data[block_pos]);
-        if (mem_cold[c].store)
+        if (mem_cold[c].pg) {
+            mem_cold_body(block, &mem_cold[c]);
+            host_arm64_jump(block, (uintptr_t) mem_cold[c].ret);
+        } else if (mem_cold[c].store)
             mem_cold_store(block, &mem_cold[c]);
         else
             mem_cold_load(block, &mem_cold[c]);
@@ -1860,7 +1905,37 @@ codegen_mem_cold_emit(codeblock_t *block)
 static void
 codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *rout)
 {
-    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind));
+    uint32_t *branch;
+
+    if (uop->pg_role == 2) {
+        const int h = REG_X9 + uop->pg_slot, d = uop->pg_d - uop->pg_min;
+
+        branch = pg_test(block, uop);
+        switch (kind) {
+            case MEM_INL_B:
+            case MEM_INL_BH:
+                host_arm64_LDRB_IMM_W(block, REG_W2, h, d);
+                host_arm64_BFI(block, dest_reg, REG_W2, (kind == MEM_INL_BH) ? 8 : 0, 8);
+                break;
+            case MEM_INL_W:
+                host_arm64_LDRH_IMM(block, REG_W2, h, d);
+                host_arm64_BFI(block, dest_reg, REG_W2, 0, 16);
+                break;
+            case MEM_INL_L:
+                host_arm64_LDR_IMM_W(block, dest_reg, h, d);
+                break;
+            case MEM_INL_SINGLE:
+                pg_fp(block, 0xbd400000, REG_V_TEMP, uop, 2);
+                host_arm64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
+                break;
+            default:
+                pg_fp(block, 0xfd400000, dest_reg, uop, 3);
+                break;
+        }
+        mem_cold_add(block, uop, branch, kind, 0, dest_reg, 0, rout);
+        return;
+    }
+    branch = mem_inl_lookup(block, 0, mem_inl_size(kind));
 
     switch (kind) {
         case MEM_INL_B:
@@ -1883,6 +1958,8 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
             host_arm64_LDR_REG_F64(block, dest_reg, REG_X1, REG_X0);
             break;
     }
+    if (uop->pg_role == 1)
+        pg_lead(block, uop, REG_X1);
     mem_cold_add(block, uop, branch, kind, 0, dest_reg, 0, rout);
 }
 
@@ -1893,7 +1970,10 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
     uint32_t *branch;
     int       data_reg = src_reg;
 
-    branch = mem_inl_lookup(block, 1, mem_inl_size(kind));
+    if (uop->pg_role == 2)
+        branch = pg_test(block, uop);
+    else
+        branch = mem_inl_lookup(block, 1, mem_inl_size(kind));
     if (src_reg < 0) {
         if (imm) {
             host_arm64_mov_imm(block, REG_W2, imm);
@@ -1903,6 +1983,31 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
     } else if (kind == MEM_INL_BH) {
         host_arm64_UBFX(block, REG_W2, src_reg, 8, 8);
         data_reg = REG_W2;
+    }
+    if (uop->pg_role == 2) {
+        const int h = REG_X9 + uop->pg_slot, d = uop->pg_d - uop->pg_min;
+
+        switch (kind) {
+            case MEM_INL_B:
+            case MEM_INL_BH:
+                host_arm64_STRB_IMM(block, data_reg, h, d);
+                break;
+            case MEM_INL_W:
+                host_arm64_STRH_IMM(block, data_reg, h, d);
+                break;
+            case MEM_INL_L:
+                host_arm64_STR_IMM_W(block, data_reg, h, d);
+                break;
+            case MEM_INL_SINGLE:
+                host_arm64_FCVT_S_D(block, REG_V_TEMP, src_reg);
+                pg_fp(block, 0xbd000000, REG_V_TEMP, uop, 2);
+                break;
+            default:
+                pg_fp(block, 0xfd000000, src_reg, uop, 3);
+                break;
+        }
+        mem_cold_add(block, uop, branch, kind, 1, src_reg, imm, rout);
+        return;
     }
     switch (kind) {
         case MEM_INL_B:
@@ -1923,6 +2028,8 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
             host_arm64_STR_REG_F64(block, src_reg, REG_X3, REG_X0);
             break;
     }
+    if (uop->pg_role == 1)
+        pg_lead(block, uop, REG_X3);
     mem_cold_add(block, uop, branch, kind, 1, src_reg, imm, rout);
 }
 

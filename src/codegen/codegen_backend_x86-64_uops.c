@@ -1897,6 +1897,7 @@ typedef struct mem_slow_t {
     int                  dest_reg;
     int                  store;
     int                  add;
+    int                  pg;
 } mem_slow_t;
 
 static mem_slow_t mem_slow[MEM_SLOW_MAX];
@@ -1910,7 +1911,9 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     jump_here(slow->miss_p);
     /*A byte, word or long store goes straight to its routine's entry behind
       the writelookup2 test, which the block has just done*/
-    if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
+    if (slow->pg)
+        host_x86_CALL(block, slow->rout); /*ESI = address*/
+    else if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
         host_x86_CALL(block, codegen_mem_store_byte_tracked);
     else if (slow->store && (slow->rout == codegen_mem_store_word) && codegen_mem_store_word_tracked)
         host_x86_CALL(block, codegen_mem_store_word_tracked);
@@ -1938,6 +1941,8 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
                 break;
         }
     }
+    host_x86_XOR32_REG_REG(block, REG_R10, REG_R10);
+    host_x86_XOR32_REG_REG(block, REG_R11, REG_R11);
 }
 
 /*The fast path ends here: the slow path goes behind the block, or inline
@@ -1957,6 +1962,7 @@ codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uin
     slow->dest_reg     = dest_reg;
     slow->store        = store;
     slow->add          = uop->imm_data2;
+    slow->pg           = (uop->pg_role == 2);
     if (slow != &inline_slow) {
         slow->ret = &block_write_data[block_pos];
         return;
@@ -1992,6 +1998,31 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
     uint32_t *misaligned_p = NULL;
     uint32_t *miss_p;
 
+    if (uop->pg_role == 2) {
+        const int h = REG_R10 + uop->pg_slot;
+
+        host_x86_TEST64_REG(block, h, h);
+        miss_p = host_x86_JZ_long(block);
+        switch (kind) {
+            case MEM_B:
+                host_x86_PG_ACCESS(block, 0, 1, 1, 0x8a, dest_reg, h, uop->pg_d);
+                break;
+            case MEM_W:
+                host_x86_PG_ACCESS(block, 0x66, 0, 1, 0x8b, dest_reg, h, uop->pg_d);
+                break;
+            case MEM_L:
+                host_x86_PG_ACCESS(block, 0, 0, 1, 0x8b, dest_reg, h, uop->pg_d);
+                break;
+            case MEM_SINGLE:
+                host_x86_PG_ACCESS(block, 0xf3, 0, 2, 0x0f5a, dest_reg, h, uop->pg_d);
+                break;
+            default:
+                host_x86_PG_ACCESS(block, 0xf3, 0, 2, 0x0f7e, dest_reg, h, uop->pg_d);
+                break;
+        }
+        codegen_mem_slow_add(block, uop, NULL, miss_p, kind, dest_reg, 0, rout);
+        return;
+    }
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
     host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_RDI, readlookup2, REG_RSI);
@@ -2018,6 +2049,8 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
             host_x86_MOVQ_XREG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
             break;
     }
+    if (uop->pg_role == 1)
+        host_x86_PG_LEAD(block, REG_R10 + uop->pg_slot, REG_RCX, uop->pg_min, uop->pg_span);
     codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, dest_reg, 0, rout);
 }
 
@@ -2027,6 +2060,31 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
     uint32_t *misaligned_p = NULL;
     uint32_t *miss_p;
 
+    if (uop->pg_role == 2) {
+        const int h = REG_R10 + uop->pg_slot;
+
+        host_x86_TEST64_REG(block, h, h);
+        miss_p = host_x86_JZ_long(block);
+        switch (kind) {
+            case MEM_B:
+                host_x86_PG_ACCESS(block, 0, 1, 1, 0x88, REG_ECX, h, uop->pg_d);
+                break;
+            case MEM_W:
+                host_x86_PG_ACCESS(block, 0x66, 0, 1, 0x89, REG_ECX, h, uop->pg_d);
+                break;
+            case MEM_L:
+                host_x86_PG_ACCESS(block, 0, 0, 1, 0x89, REG_ECX, h, uop->pg_d);
+                break;
+            case MEM_SINGLE:
+                host_x86_PG_ACCESS(block, 0x66, 0, 2, 0x0f7e, REG_XMM_TEMP, h, uop->pg_d);
+                break;
+            default:
+                host_x86_PG_ACCESS(block, 0x66, 0, 2, 0x0fd6, REG_XMM_TEMP, h, uop->pg_d);
+                break;
+        }
+        codegen_mem_slow_add(block, uop, NULL, miss_p, kind, -1, 1, rout);
+        return;
+    }
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
     host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R8, writelookup2, REG_RSI);
@@ -2053,6 +2111,8 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
             host_x86_MOVQ_BASE_INDEX_XREG(block, REG_RSI, REG_RDI, REG_XMM_TEMP);
             break;
     }
+    if (uop->pg_role == 1)
+        host_x86_PG_LEAD(block, REG_R10 + uop->pg_slot, REG_RDI, uop->pg_min, uop->pg_span);
     codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, -1, 1, rout);
 }
 

@@ -817,6 +817,7 @@ codegen_cold_drop_written(ir_data_t *ir, codeblock_t *block, int c)
 }
 #endif
 
+#include "codegen_pg.h"
 void
 codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 {
@@ -885,6 +886,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
         }
     }
 
+    codegen_pg_pass(ir);
     codegen_reg_mark_as_required();
     codegen_flags_dead_note_ops(ir);
     codegen_reg_process_dead_list(ir);

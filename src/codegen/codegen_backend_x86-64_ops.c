@@ -820,6 +820,22 @@ host_x86_MOV64_REG_IMM(codeblock_t *block, int reg, uint64_t imm_data)
     codegen_addquad(block, imm_data);
 }
 
+/*local prototype: the page group's host address is in R10 or R11*/
+void
+host_x86_PG_LEAD(codeblock_t *block, int h, int addr_reg, int min, int span)
+{
+    emit_mem(block, 0, 0, 0, 1, 0x8d, REG_R8, addr_reg, NO_INDEX, 0, min, DISP_AUTO, 0, 0); /*LEA R8D, [addr + min]*/
+    host_x86_AND32_REG_IMM(block, REG_R8, 0xfff);
+    host_x86_MOV32_REG_IMM(block, REG_R9, 0);
+    emit_mem(block, 0, 1, 0, 1, 0x8d, h, REG_RSI, addr_reg, 0, 0, DISP_AUTO, 0, 0); /*LEA h, [RSI + addr]*/
+    host_x86_CMP32_REG_IMM(block, REG_R8, 0x1000 - span);
+    emit_rr(block, 0, 1, 0, 2, 0x0f47, h, REG_R9); /*CMOVA h, R9*/
+}
+void
+host_x86_PG_ACCESS(codeblock_t *block, int prefix, int is_byte, int op_len, int op, int reg, int h, int d)
+{
+    emit_mem(block, prefix, 0, is_byte, op_len, op, reg, h, NO_INDEX, 0, d, DISP_AUTO, 0, 0);
+}
 void
 host_x86_MOV8_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {

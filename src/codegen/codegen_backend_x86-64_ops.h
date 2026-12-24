@@ -107,6 +107,8 @@ void host_x86_MOV8_REG_IMM(codeblock_t *block, int reg, uint16_t imm_data);
 void host_x86_MOV16_REG_IMM(codeblock_t *block, int reg, uint16_t imm_data);
 void host_x86_MOV32_REG_IMM(codeblock_t *block, int reg, uint32_t imm_data);
 
+void host_x86_PG_LEAD(codeblock_t *block, int h, int addr_reg, int min, int span);
+void host_x86_PG_ACCESS(codeblock_t *block, int prefix, int is_byte, int op_len, int op, int reg, int h, int d);
 void host_x86_MOV64_REG_IMM(codeblock_t *block, int reg, uint64_t imm_data);
 
 void host_x86_MOV8_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
