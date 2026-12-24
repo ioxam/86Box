@@ -864,6 +864,8 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
         if ((c != q_reg) && (c != num_reg) && (c != den_reg))
             w[nr_w++] = c;
     }
+    host_x86_PUSH(block, REG_R10);
+    host_x86_PUSH(block, REG_R11);
     for (int c = 1; c < 5; c++)
         host_x86_MOVQ_REG_XREG(block, REG_R8 + c - 1, w[c]);
 
@@ -905,6 +907,8 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     host_x86_MOVQ_REG_XREG(block, REG_RCX, w[1]);
     for (int c = 1; c < 5; c++)
         host_x86_MOVQ_XREG_REG(block, w[c], REG_R8 + c - 1);
+    host_x86_POP(block, REG_R11);
+    host_x86_POP(block, REG_R10);
 
     host_x86_MOVQ_REG_XREG(block, REG_RSI, num_reg);
     host_x86_SHR64_IMM(block, REG_RSI, 63);
