@@ -41,7 +41,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | open |
 | A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | waiting: the project's answer on what helps |
 | A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
-| A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Seen in Windows 98 Media Player: 1-2 pixels per frame; 1 in 4 if a driver scales by exactly 2 (calculated) | small | waiting: [#10306](https://github.com/86Box/86Box/pull/10306) sent 2026-12-24 |
+| A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Seen in Windows 98 Media Player: 1-2 pixels per frame; 1 in 4 if a driver scales by exactly 2 (calculated) | small | done: merged 2026-12-24, [#10306](https://github.com/86Box/86Box/pull/10306) |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | open |
 
 ## 3. For users
@@ -81,3 +81,4 @@ When a point changes, update its status and add a line to the log at the end. Do
 - 2026-12-24, noon: new profiles on current upstream, all threads. S5 updated, S15-S18 added.
 - 2026-12-24, afternoon: S5, S15 and S16 written and measured, waiting for review.
 - 2026-12-24, 13:00: S5, S15 and S16 sent.
+- 2026-12-24, 13:40: A8 merged.
