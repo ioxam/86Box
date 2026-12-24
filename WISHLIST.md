@@ -13,7 +13,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | | What | Why it is on the list | Status |
 |---|---|---|---|
 | S1 | Screen drawing on Voodoo3/Banshee | 4-7% of the emulation thread in every Windows program, on both hosts; pixels were converted one by one | written: +4 to +8% in Windows programs; review pending |
-| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | written, exact, but no measurable gain; decision pending |
+| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | set aside by the user 2026-12-24: exact, no measurable gain; branch perf/timer-insert kept, local |
 | S3 | Sound Blaster AWE32 synth when silent | 0.5-1% in programs that play no MIDI | written: 1-2%; review pending |
 | S4 | VGA writes in DOS games | about 25% of the emulation thread in DOS Doom | written: Doom +9 to +14%; review pending |
 | S5 | Graphics card access from the CPU | 8-13% in 3D programs; every access repeats the address translation. One attempt gave nothing in 3DMark2000 on the M6; not tried elsewhere | open |
@@ -37,7 +37,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | open |
 | A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | waiting: the project's answer on what helps |
 | A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
-| A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Read in the code | small | open |
+| A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Seen in Windows 98 Media Player: 1-2 pixels per frame; 1 in 4 if a driver scales by exactly 2 (calculated) | small | open |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | open |
 
 ## 3. For users
