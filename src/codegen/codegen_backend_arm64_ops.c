@@ -1139,6 +1139,12 @@ host_arm64_CSEL_EQ(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg
 {
     codegen_addlong(block, OPCODE_CSEL | CSEL_COND(COND_EQ) | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
 }
+/*local prototype*/
+void
+host_arm64_RAW(codeblock_t *block, uint32_t opcode)
+{
+    codegen_addlong(block, opcode);
+}
 void
 host_arm64_CSELX_EQ(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
 {

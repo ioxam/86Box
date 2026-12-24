@@ -1599,8 +1599,8 @@ static void
 pg_kill(codeblock_t *block)
 {
     codegen_alloc(block, 8);
-    codegen_addlong(block, 0xaa1f03e9); /*MOV X9, XZR*/
-    codegen_addlong(block, 0xaa1f03ea); /*MOV X10, XZR*/
+    host_arm64_RAW(block, 0xaa1f03e9); /*MOV X9, XZR*/
+    host_arm64_RAW(block, 0xaa1f03ea); /*MOV X10, XZR*/
 }
 static void
 pg_lead(codeblock_t *block, const uop_t *uop, int entry_reg)
@@ -1614,21 +1614,21 @@ pg_lead(codeblock_t *block, const uop_t *uop, int entry_reg)
     host_arm64_AND_IMM(block, REG_W4, a, 0xfff);
     codegen_alloc(block, 12);
     host_arm64_CMP_IMM(block, REG_W4, 0x1000 - uop->pg_span);
-    codegen_addlong(block, 0x8b000000 | (a << 16) | (entry_reg << 5) | h);                      /*ADD Xh, Xentry, Xa*/
-    codegen_addlong(block, 0x9a800000 | (31 << 16) | (9 << 12) | (h << 5) | h);                 /*CSEL Xh, Xh, XZR, LS*/
+    host_arm64_RAW(block, 0x8b000000 | (a << 16) | (entry_reg << 5) | h);                      /*ADD Xh, Xentry, Xa*/
+    host_arm64_RAW(block, 0x9a800000 | (31 << 16) | (9 << 12) | (h << 5) | h);                 /*CSEL Xh, Xh, XZR, LS*/
 }
 static uint32_t *
 pg_test(codeblock_t *block, const uop_t *uop)
 {
     codegen_alloc(block, 4);
-    codegen_addlong(block, 0xf100001f | ((REG_X9 + uop->pg_slot) << 5)); /*CMP Xh, #0*/
+    host_arm64_RAW(block, 0xf100001f | ((REG_X9 + uop->pg_slot) << 5)); /*CMP Xh, #0*/
     return host_arm64_BEQ_(block);
 }
 static void
 pg_fp(codeblock_t *block, uint32_t op, int reg, const uop_t *uop, int shift)
 {
     codegen_alloc(block, 4);
-    codegen_addlong(block, op | (((uop->pg_d - uop->pg_min) >> shift) << 10) | ((REG_X9 + uop->pg_slot) << 5) | reg);
+    host_arm64_RAW(block, op | (((uop->pg_d - uop->pg_min) >> shift) << 10) | ((REG_X9 + uop->pg_slot) << 5) | reg);
 }
 
 /*A cold path, emitted after the block (codegen_mem_cold_emit). With more
