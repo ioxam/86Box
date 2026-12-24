@@ -41,9 +41,6 @@ typedef struct pc_timer_t {
 
     void (*callback)(void *priv);
     void *priv;
-
-    struct pc_timer_t *prev;
-    struct pc_timer_t *next;
 } pc_timer_t;
 
 #ifdef __cplusplus
