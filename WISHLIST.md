@@ -12,13 +12,18 @@ When a point changes, update its status and add a line to the log at the end. Do
 
 | | What | Why it is on the list | Status |
 |---|---|---|---|
-| S1 | Screen drawing on Voodoo3/Banshee | 4-7% of the emulation thread in every Windows program, on both hosts; pixels were converted one by one | in work |
-| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | in work |
-| S3 | Sound Blaster AWE32 synth when silent | 0.5-1% in programs that play no MIDI | in work |
-| S4 | VGA writes in DOS games | about 25% of the emulation thread in DOS Doom | in work |
+| S1 | Screen drawing on Voodoo3/Banshee | 4-7% of the emulation thread in every Windows program, on both hosts; pixels were converted one by one | written: +4 to +8% in Windows programs; review pending |
+| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | written, exact, but no measurable gain; decision pending |
+| S3 | Sound Blaster AWE32 synth when silent | 0.5-1% in programs that play no MIDI | written: 1-2%; review pending |
+| S4 | VGA writes in DOS games | about 25% of the emulation thread in DOS Doom | written: Doom +9 to +14%; review pending |
 | S5 | Graphics card access from the CPU | 8-13% in 3D programs; every access repeats the address translation. One attempt gave nothing in 3DMark2000 on the M6; not tried elsewhere | open |
-| S6 | Jumps between compiled blocks on x86-64 | the largest single cost: 16-27% of the emulation thread on the 9950X3D. Two attempts gave nothing, so the cause comes first | in work |
-| S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | open |
+| S6 | Jumps between compiled blocks on x86-64 | the largest single cost: 16-27% of the emulation thread on the 9950X3D. Two attempts gave nothing, so the cause came first: one shared jump the CPU mispredicts | written: Cinebench and Quake III +7%; review pending |
+| S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | set aside: tried on the M6, no change |
+| S10 | Threads sharing cache lines in the Voodoo card | found by accident on 24 December: two counters next to each other cost Half-Life 30% on Apple Silicon | written: Half-Life +30%, 3DMark2000 +12% on the M6; review pending |
+| S11 | The same in the S3, ViRGE, Matrox and Mach64 command queues | they keep the same kind of counters side by side | open, needs a test machine with those cards |
+| S12 | x87 in other rounding modes | 12% of the emulation thread in Quake and Half-Life's software renderer went to the interpreter | written: +5 to +8% there; review pending |
+| S13 | Video playback on Voodoo3/Banshee | 27% of the emulation thread drew the video pixel by pixel | written: +25 to +33%; review pending |
+| S14 | Block jumps on ARM64: the short way in more blocks | any call to C in a block rules it out, even one never taken; an earlier version gave 1-2% | open |
 | S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | open |
 | S9 | The four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 | the only slow ones a user found among about 1200 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)); cause unknown | open, needs the games or a stand-in |
 
@@ -32,6 +37,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | open |
 | A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | waiting: the project's answer on what helps |
 | A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
+| A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Read in the code | small | open |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | open |
 
 ## 3. For users
@@ -66,3 +72,4 @@ When a point changes, update its status and add a line to the log at the end. Do
 ## Log
 
 - 2026-12-24: list started. S1, S2, S3, S4 and S6 begun.
+- 2026-12-24, morning: S1-S4, S6, S10, S12 and S13 written and measured, waiting for review. S7 tried and set aside. S11, S14 and A8 added.
