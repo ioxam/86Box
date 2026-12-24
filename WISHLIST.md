@@ -1,0 +1,68 @@
+# 86Box wishlist
+
+What we could work on next, and why each point is here. Started 24 December 2026, checked against upstream master `9de118367`.
+
+**How points got here:** the project's issues, discussions, pull requests, blog, documentation and forks were read on 24 December 2026, and the speed ideas come from our own profiles of eight programs on two hosts (Apple M6 and Ryzen 9 9950X3D).
+**How they are ordered:** by what they bring to users against the work and risk. Votes are few everywhere, so the order is a judgement.
+**Status words:** *open*, *in work*, *waiting* (for what), *done*, *set aside* (with the reason). "Read in the code" means nobody has reproduced it yet. Someone else having started is noted, not a reason to skip.
+
+When a point changes, update its status and add a line to the log at the end. Don't delete points: set them aside with the reason.
+
+## 1. Speed (our profiles)
+
+| | What | Why it is on the list | Status |
+|---|---|---|---|
+| S1 | Screen drawing on Voodoo3/Banshee | 4-7% of the emulation thread in every Windows program, on both hosts; pixels were converted one by one | in work |
+| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | in work |
+| S3 | Sound Blaster AWE32 synth when silent | 0.5-1% in programs that play no MIDI | in work |
+| S4 | VGA writes in DOS games | about 25% of the emulation thread in DOS Doom | in work |
+| S5 | Graphics card access from the CPU | 8-13% in 3D programs; every access repeats the address translation. One attempt gave nothing in 3DMark2000 on the M6; not tried elsewhere | open |
+| S6 | Jumps between compiled blocks on x86-64 | the largest single cost: 16-27% of the emulation thread on the 9950X3D. Two attempts gave nothing, so the cause comes first | in work |
+| S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | open |
+| S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | open |
+| S9 | The four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 | the only slow ones a user found among about 1200 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)); cause unknown | open, needs the games or a stand-in |
+
+## 2. Fixes and accuracy
+
+| | What | Why it is on the list | Size | Status |
+|---|---|---|---|---|
+| A1 | Drive noise: sound data used after it is freed on a hard reset, threads not stopped on exit | may crash; drive sounds were a much asked for feature, so many use them. Read in the code | small | open |
+| A2 | x87 compares when the invalid-operand error is unmasked | [discussion 8877](https://github.com/86Box/86Box/discussions/8877); in code we changed this month. The project wants proof from a Pentium of the time, and we have a Pentium MMX | small | waiting: measurement on real hardware |
+| A3 | CPU tests with results from real 386 and 286 chips ([SingleStepTests](https://github.com/SingleStepTests/80386)) | accuracy is the project's aim, and these need no old hardware | medium | open |
+| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | open |
+| A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | waiting: the project's answer on what helps |
+| A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
+| A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | open |
+
+## 3. For users
+
+| | What | Why it is on the list | Size | Status |
+|---|---|---|---|---|
+| U1 | Speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | out of date, and "which PC do I need" keeps being asked; we have measured numbers | small | open |
+| U2 | On-screen display: all drives, and a disk swap hotkey | only the first drive of each type can be controlled ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)); the project asks for help here | small to medium | open, design undecided upstream |
+| U3 | Paste host text into the guest | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
+| U4 | A low-lag mouse option | asked for repeatedly ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)); the lead developer does not object to a second mode | medium | open |
+| U5 | Machine name and notes kept with the machine | copying a machine's folder loses them ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | small | waiting: the settings rewrite upstream |
+| U6 | Mac networking without the manual setup | needs rights most users don't have, and wired Ethernet for bridging ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)); few votes | medium | open |
+| U7 | Steady sound and game time on a slow host | wanted ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)), but it departs from exact timing | large, risky | open |
+
+## 4. For developers
+
+| | What | Why it is on the list | Size | Status |
+|---|---|---|---|---|
+| D1 | Automatic tests on Mac, ARM and Windows | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
+| D2 | Debugging with the recompiler on ([#8535](https://github.com/86Box/86Box/pull/8535)) | waiting since November; we could test its speed and correctness on two hosts | small to test | open |
+
+## 5. Set aside
+
+| What | Why not now |
+|---|---|
+| Pentium III and SSE | the project says not before version 8.0; the Windows 98 games we looked at treat SSE as optional |
+| Compiling CMOV, string scans and rare x87 instructions | below 0.3% of the time in every Windows program we profiled |
+| Moving rarely used code away on x86-64 | built and measured: no gain |
+| Fewer checks in x86-64 block jumps | built and measured: fewer instructions, no gain; see S6 |
+| NVIDIA cards, save states, several CPUs, Sound Blaster Live! | large; declined, or in others' hands |
+
+## Log
+
+- 2026-12-24: list started. S1, S2, S3, S4 and S6 begun.
