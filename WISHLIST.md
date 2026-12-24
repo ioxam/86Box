@@ -20,7 +20,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | S15 | Fewer returns to the main loop: jumps with many targets | 0.25-0.5 million times a second in 3DMark2000, Quake III and WinBench a block's target (a return, an indirect jump) is not among the four its exit remembers. Main loop and relinking together are 4-5% | done: 0-2%; merged 2026-12-24, [#10310](https://github.com/86Box/86Box/pull/10310) |
 | S16 | Fewer returns to the main loop: programs that read the CPU's time stamp | Unreal reads it 0.8 million times a second, and each time the next jump goes through the main loop. Small change | done: about 1% in Unreal on the M6, nothing on the 9950X3D; merged 2026-12-24, [#10311](https://github.com/86Box/86Box/pull/10311) |
 | S17 | Voodoo render threads | in Unreal as busy as the emulation thread (90%). No gain on our hosts; could be the limit on slower ones | written: Unreal and Quake III about +30% frames flat out on the M6, Unreal 74 to 84 fps at normal speed on the 9950X3D; set aside 2026-12-24: needs testing in a guest with a Voodoo 1 and a Voodoo 2, whose drawing it changes too; the branch is kept |
-| S18 | Memory accesses and flag writes inside compiled blocks | a memory access takes about 11 host instructions, 40-50% of what the hottest blocks run. Large; dropping two of them before gave 0-1% | open, only with a new idea |
+| S18 | Memory accesses and flag writes inside compiled blocks | a memory access takes about 11 host instructions, 40-50% of what the hottest blocks run. Large; dropping two of them before gave 0-1% | in work: looking for a new idea |
 | S6 | Jumps between compiled blocks on x86-64 | the largest single cost: 16-27% of the emulation thread on the 9950X3D. Two attempts gave nothing, so the cause came first: one shared jump the CPU mispredicts | done: Cinebench and Quake III +7%; merged 2026-12-24, [#10303](https://github.com/86Box/86Box/pull/10303) |
 | S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | set aside: tried on the M6, no change |
 | S10 | Threads sharing cache lines in the Voodoo card | found by accident on 24 December: two counters next to each other cost Half-Life 30% on Apple Silicon | done: Half-Life +30%, 3DMark2000 +12% on the M6; merged 2026-12-24, [#10298](https://github.com/86Box/86Box/pull/10298) |
@@ -28,7 +28,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | S12 | x87 in other rounding modes | 12% of the emulation thread in Quake and Half-Life's software renderer went to the interpreter | done: +5 to +8% there; merged 2026-12-24, [#10304](https://github.com/86Box/86Box/pull/10304) |
 | S13 | Video playback on Voodoo3/Banshee | 27% of the emulation thread drew the video pixel by pixel | done: +25 to +33%; merged 2026-12-24, [#10301](https://github.com/86Box/86Box/pull/10301) |
 | S14 | Block jumps on ARM64: the short way in more blocks | any call to C in a block rules it out, even one never taken; an earlier version gave 1-2% | done: +2 to +6% on the M6 where the CPU is the limit; merged 2026-12-24, [#10317](https://github.com/86Box/86Box/pull/10317) |
-| S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | open |
+| S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | in work |
 | S9 | The four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 | the only slow ones a user found among about 1200 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)); cause unknown | set aside 2026-12-24: needs the games |
 
 ## 2. Fixes and accuracy
@@ -38,36 +38,42 @@ When a point changes, update its status and add a line to the log at the end. Do
 | A1 | Drive noise: sound data used after it is freed on a hard reset, threads not stopped on exit | may crash; drive sounds were a much asked for feature, so many use them. Read in the code | small | reproduced (very rare) and fixed, hard disk sounds only: the floppy side is not affected; merged 2026-12-24, [#10318](https://github.com/86Box/86Box/pull/10318) |
 | A2 | x87 compares when the invalid-operand error is unmasked | [discussion 8877](https://github.com/86Box/86Box/discussions/8877); in code we changed this month. The project wants proof from a Pentium of the time, and we have a Pentium MMX | small | set aside 2026-12-24: needs a measurement on a real Pentium |
 | A3 | CPU tests with results from real 386 and 286 chips ([SingleStepTests](https://github.com/SingleStepTests/80386)) | accuracy is the project's aim, and these need no old hardware | medium | run: 1.34 million 386 cases; the largest group is fixed (word SHLD/SHRD), the others are listed in A9; set aside 2026-12-24: the fix needs testing in a full 386 guest; the branch is kept |
-| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | all four reproduced; three fixed. SHLD/SHRD and DR7 set aside 2026-12-24: they need testing in 386 and 486 guests. IRET, on all processors: not sent, kept local. The page fault, on all processors: open, needs a change in about ten places |
+| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | all four reproduced; three fixed. SHLD/SHRD and DR7 set aside 2026-12-24: they need testing in 386 and 486 guests. IRET, on all processors: not sent, kept local. The page fault: section 5 |
 | A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | set aside 2026-12-24: needs the old machines set up |
-| A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
 | A8 | Black pixels in scaled video on Voodoo3/Banshee | a pixel that falls exactly on a source pixel gets weight 0 instead of 1. Seen in Windows 98 Media Player: 1-2 pixels per frame; 1 in 4 if a driver scales by exactly 2 (calculated) | small | done: merged 2026-12-24, [#10306](https://github.com/86Box/86Box/pull/10306) |
 | A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found with A3; the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | set aside 2026-12-24: needs a 386 guest |
-| A10 | Two drives on one IDE position crash 86Box on every hard reset and exit | the drive's registers are freed twice; reproduced with a CD-ROM and a disk at 0:0 | small | open |
 | A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | set aside 2026-12-24: needs testing in a guest with a Voodoo 1 and a Voodoo 2, as S17 |
-| A12 | A pending FPU error may freeze the recompiler | seen in our test runner: such an instruction takes no time, so the loop never ends; to be reproduced in the full program | small | open |
+| A12 | A pending FPU error may freeze the recompiler | seen in our test runner: such an instruction takes no time, so the loop never ends; to be reproduced in the full program | small | in work |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | set aside 2026-12-24: needs guests with a Matrox card and its drivers |
 
 ## 3. For users
 
-| | What | Why it is on the list | Size | Status |
-|---|---|---|---|---|
-| U1 | Speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | out of date, and "which PC do I need" keeps being asked; we have measured numbers | small | open |
-| U2 | On-screen display: all drives, and a disk swap hotkey | only the first drive of each type can be controlled ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)); the project asks for help here | small to medium | open, design undecided upstream |
-| U3 | Paste host text into the guest | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
-| U4 | A low-lag mouse option | asked for repeatedly ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)); the lead developer does not object to a second mode | medium | open |
-| U5 | Machine name and notes kept with the machine | copying a machine's folder loses them ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | small | waiting: the settings rewrite upstream |
-| U6 | Mac networking without the manual setup | needs rights most users don't have, and wired Ethernet for bridging ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)); few votes | medium | open |
-| U7 | Steady sound and game time on a slow host | wanted ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)), but it departs from exact timing | large, risky | open |
+All in section 5 for now.
 
 ## 4. For developers
 
+All in section 5 for now.
+
+## 5. Later
+
+In this order, after what is in work (24 December 2026).
+
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| D1 | Automatic tests on Mac, ARM and Windows | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
+| A10 | Two drives on one IDE position crash 86Box on every hard reset and exit | the drive's registers are freed twice; reproduced with a CD-ROM and a disk at 0:0 | small | open |
+| A4 (rest) | A false page fault when an instruction ends exactly at the end of a page | on all processors; reproduced. Usually harmless, as the system maps the next page and goes on; needs a change in about ten places, the recompiler included | medium | open |
+| U1 | Speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | out of date, and "which PC do I need" keeps being asked; we have measured numbers | small | open |
+| U3 | Paste host text into the guest | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
+| U2 | On-screen display: all drives, and a disk swap hotkey | only the first drive of each type can be controlled ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)); the project asks for help here | small to medium | open, design undecided upstream |
+| U4 | A low-lag mouse option | asked for repeatedly ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)); the lead developer does not object to a second mode | medium | open |
 | D2 | Debugging with the recompiler on ([#8535](https://github.com/86Box/86Box/pull/8535)) | waiting since November; we could test its speed and correctness on two hosts | small to test | open |
+| U6 | Mac networking without the manual setup | needs rights most users don't have, and wired Ethernet for bridging ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)); few votes | medium | open |
+| D1 | Automatic tests on Mac, ARM and Windows | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
+| U7 | Steady sound and game time on a slow host | wanted ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)), but it departs from exact timing | large, risky | open |
+| A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
+| U5 | Machine name and notes kept with the machine | copying a machine's folder loses them ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | small | waiting: the settings rewrite upstream |
 
-## 5. Set aside
+## 6. Set aside
 
 | What | Why not now |
 |---|---|
@@ -89,3 +95,4 @@ When a point changes, update its status and add a line to the log at the end. Do
 - 2026-12-24, 16:00: S5, S15, S16 merged. S14, S17, A1, A3 and A4 done, waiting for review. A9 to A12 added.
 - 2026-12-24, 19:30: S14 and A1 merged. S17 and the fixes from A3 and A4 stay local for now.
 - 2026-12-24, later: what needs hardware, guests or games we don't have is set aside: S9, S11, S17, A2, A3, A5, A7, A9, A11 and the 386/486 part of A4. They come back when we have the setup.
+- 2026-12-24, 21:40: A12, S8 and S18 begun. Everything else that is open moved to section 5, Later.
