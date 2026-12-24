@@ -185,6 +185,10 @@ def install_guest(img):
     for name in sorted(os.listdir(os.path.join(GUEST, 'TESTS'))):
         put_file(img, os.path.join(GUEST, 'TESTS', name), f'::/BENCH/TESTS/{name}')
     put_file(img, os.path.join(GUEST, 'BENCH.AU3'), f'{STARTUP}/BENCH.AU3')
+    demo = os.path.join(GUEST, 'ASSETS', 'HLBENCH.DEM')
+    if os.path.exists(demo):
+        with open(demo, 'rb') as f:
+            put_bytes(img, f.read(), '::/Program Files/Sierra/Half-Life/valve/HLBENCH.DEM')
 
 
 def guest_info():

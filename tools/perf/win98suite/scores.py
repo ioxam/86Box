@@ -203,7 +203,23 @@ def parse_winbench(text):
     return out
 
 
+def parse_7zip(text):
+    """7-Zip's benchmark: "Avr: <usage> <R/U> <rating> | <usage> <R/U> <rating>" (compressing |
+    decompressing) and "Tot: <usage> <R/U> <rating>", in MIPS."""
+    out = {}
+    m = re.search(r'Avr:\s+(\d+)\s+(\d+)\s+(\d+)[\s|]+(\d+)\s+(\d+)\s+(\d+)', text)
+    if m:
+        out['7zip_compress_mips'], out['7zip_decompress_mips'] = m.group(3), m.group(6)
+    m = re.search(r'Tot:\s+(\d+)\s+(\d+)\s+(\d+)', text)
+    if m:
+        out['7zip_mips'] = m.group(3)
+    else:
+        out['7zip_error'] = 'no Tot line in 7ZIP.TXT'
+    return out
+
+
 FILE_PARSERS = {
+    '7ZIP.TXT': parse_7zip,
     'SANDRA.TXT': parse_sandra,
     'FR.TXT': parse_fr,
     'WINBENCH.TXT': parse_winbench,

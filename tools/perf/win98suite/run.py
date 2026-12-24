@@ -63,12 +63,18 @@ VARIANTS = {
     # AIDA64's stability test: CPU, FPU, caches and memory loaded at once for a fixed
     # guest time, checked by AIDA64. No score: compare the speed over its window.
     'aida64': {'light': {'aida64.seconds': '60'}, 'full': {'aida64.seconds': '300'}},
+    # Half-Life's software renderer: 3D drawn by the CPU.
+    'halflife': {'light': {}, 'full': {}},
+    # 7-Zip's LZMA benchmark: integer work and memory, no FPU or graphics.
+    '7zip': {'light': {'7zip.dict': '18'}, 'full': {'7zip.dict': '21'}},
+    # Video in Media Player and an MP3 in Winamp. No score: compare the speed.
+    'media': {'light': {}, 'full': {'media.mp3_s': '60'}},
     # Real DOS before Windows (dos.py).
     'dos': {'light': {'dos.tests': 'doom,quake'},
             'full': {'dos.tests': 'doom,doommin,quake,quake640,pcpbench,pcpbench640,chris,chris640'}},
 }
 ALL = ['dos', 'superpi', 'prime95', 'cinebench', 'q3', 'unreal', '3dmark99', '3dmark2000', 'finalreality', 'sandra',
-       'winbench', 'aida64']
+       'winbench', 'aida64', 'halflife', '7zip', 'media']
 
 # Named sets of tests run in one boot.
 #   cpu    integer/MMX/raytracing only, ~1 min a run, for CPU work

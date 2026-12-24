@@ -27,6 +27,9 @@
 #include "C:\BENCH\TESTS\FINALR.AU3"
 #include "C:\BENCH\TESTS\WINBENCH.AU3"
 #include "C:\BENCH\TESTS\AIDA64.AU3"
+#include "C:\BENCH\TESTS\HALFLIFE.AU3"
+#include "C:\BENCH\TESTS\ZIP7.AU3"
+#include "C:\BENCH\TESTS\MEDIA.AU3"
 
 Opt("TrayIconHide", 1)
 Opt("WinTitleMatchMode", 2)
@@ -152,6 +155,12 @@ Func RunTest($name)
 			TestWinBench()
 		Case "aida64"
 			TestAida64()
+		Case "halflife"
+			TestHalfLife()
+		Case "7zip"
+			Test7Zip()
+		Case "media"
+			TestMedia()
 		Case Else
 			Result("error", "unknown test '" & $name & "'")
 	EndSwitch
