@@ -16,7 +16,11 @@ When a point changes, update its status and add a line to the log at the end. Do
 | S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | set aside 2026-12-24: exact, but no measurable gain |
 | S3 | Sound Blaster AWE32 synth when silent | 0.5-1% in programs that play no MIDI | done: 1-2%; merged 2026-12-24, [#10302](https://github.com/86Box/86Box/pull/10302) |
 | S4 | VGA writes in DOS games | about 25% of the emulation thread in DOS Doom | done: Doom +9 to +14%; merged 2026-12-24, [#10299](https://github.com/86Box/86Box/pull/10299) |
-| S5 | Graphics card access from the CPU | 8-13% in 3D programs; every access repeats the address translation. One attempt gave nothing in 3DMark2000 on the M6; not tried elsewhere | open |
+| S5 | Graphics card access from the CPU | 9-16% in 3D programs and WinBench, up to 15% in video, 17% in DOS Doom (profiles of 24 December, after the merges): 3-5 million reads and writes a second walk the page tables and go through several C functions. A first try cached only the translation and gave nothing in 3DMark2000 on the M6; the whole path is the target now | open, first choice |
+| S15 | Fewer returns to the main loop: jumps with many targets | 0.25-0.5 million times a second in 3DMark2000, Quake III and WinBench a block's target (a return, an indirect jump) is not among the four its exit remembers. Main loop and relinking together are 4-5% | open |
+| S16 | Fewer returns to the main loop: programs that read the CPU's time stamp | Unreal reads it 0.8 million times a second, and each time the next jump goes through the main loop. Small change | open |
+| S17 | Voodoo render threads | in Unreal as busy as the emulation thread (90%). No gain on our hosts; could be the limit on slower ones | open |
+| S18 | Memory accesses and flag writes inside compiled blocks | a memory access takes about 11 host instructions, 40-50% of what the hottest blocks run. Large; dropping two of them before gave 0-1% | open, only with a new idea |
 | S6 | Jumps between compiled blocks on x86-64 | the largest single cost: 16-27% of the emulation thread on the 9950X3D. Two attempts gave nothing, so the cause came first: one shared jump the CPU mispredicts | done: Cinebench and Quake III +7%; merged 2026-12-24, [#10303](https://github.com/86Box/86Box/pull/10303) |
 | S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | set aside: tried on the M6, no change |
 | S10 | Threads sharing cache lines in the Voodoo card | found by accident on 24 December: two counters next to each other cost Half-Life 30% on Apple Silicon | done: Half-Life +30%, 3DMark2000 +12% on the M6; merged 2026-12-24, [#10298](https://github.com/86Box/86Box/pull/10298) |
@@ -74,3 +78,4 @@ When a point changes, update its status and add a line to the log at the end. Do
 - 2026-12-24: list started. S1, S2, S3, S4 and S6 begun.
 - 2026-12-24, morning: S1-S4, S6, S10, S12 and S13 written and measured, waiting for review. S7 tried and set aside. S11, S14 and A8 added.
 - 2026-12-24, later: S1, S3, S4, S6, S10, S12 and S13 merged. S2 set aside. A8 measured and sent.
+- 2026-12-24, noon: new profiles on current upstream, all threads. S5 updated, S15-S18 added.
