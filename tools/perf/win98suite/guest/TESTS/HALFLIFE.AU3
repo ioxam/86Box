@@ -16,7 +16,9 @@ Func TestHalfLife()
 
 	FileDelete($log)
 	; Keys sent to the game don't reach it, so autoexec.cfg does all: waits (one frame
-	; each) for the map to load and the ride to pass, or for the timedemo to end.
+	; each) for the map to load and the ride to pass, or for the timedemo to end; then
+	; the game quits. Killed instead, it sometimes leaves its sound playing (about one
+	; run in eight) and the next program that opens the sound card hangs.
 	; Without a +map the game stops at its menu; the file's own commands go first.
 	Local $cfg = 'alias w10 "wait;wait;wait;wait;wait;wait;wait;wait;wait;wait"' & @CRLF & _
 			'alias w100 "w10;w10;w10;w10;w10;w10;w10;w10;w10;w10"' & @CRLF
@@ -28,9 +30,10 @@ Func TestHalfLife()
 		$cfg &= 'stop' & @CRLF & 'w10' & @CRLF & 'quit' & @CRLF
 	Else
 		$cfg &= 'developer 1' & @CRLF & 'timedemo ' & $demo & @CRLF
-		For $i = 1 To Number(JobOpt("halflife", "wait_frames", "4000")) / 100
+		For $i = 1 To Number(JobOpt("halflife", "wait_frames", "1500")) / 100
 			$cfg &= 'w100' & @CRLF
 		Next
+		$cfg &= 'quit' & @CRLF
 	EndIf
 	FileDelete($dir & "\valve\autoexec.cfg")
 	FileWrite($dir & "\valve\autoexec.cfg", $cfg)
@@ -61,7 +64,10 @@ Func TestHalfLife()
 		Sleep(250)
 	WEnd
 	LogStep("end", "halflife")
-	ProcessClose("hl.exe")
+	If Not ProcessWaitClose("hl.exe", 60) Then
+		LogStep("halflife", "did not quit, killed")
+		ProcessClose("hl.exe")
+	EndIf
 	FileCopy($log, $RES & "\HLCONSOL.LOG", 1)
 	Local $m = StringRegExp(FileRead($log), $re, 1)
 	If @error Then
