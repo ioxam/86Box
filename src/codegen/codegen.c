@@ -14,6 +14,7 @@ int         pj_mode, pj_follow;
 uint64_t    pj_cnt[128], pj_fn_cnt[128];
 const void *pj_fn[128];
 static char pj_dir[2048];
+uint8_t     pj_linked[1 << 20];
 void
 pj_mode_read(void)
 {

@@ -385,6 +385,9 @@ extern uint32_t get_phys_phys;
    read about the block they link to (codegen_link.h). */
 #if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
 extern void codegen_link_epoch_move(void);
+extern int      pj_mode;
+extern uint64_t pj_cnt[128];
+extern uint8_t  pj_linked[1 << 20];
 extern void codegen_link_epoch_wrap(void);
 
 #    ifdef EMU_CPU_H

@@ -499,6 +499,7 @@ codegen_link_block_changed(codeblock_t *block)
     if (!codegen_block_link)
         return;
 
+    pj_cnt[25]++;
     codegen_link_epoch_move_cpu();
     link_gen_last++;
     if (!link_gen_last) {
@@ -574,6 +575,9 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         if ((int) *xlat == -1)
             return;
         xlat_val = *xlat;
+        pj_linked[virt >> 12] = 1;
+        if (block->page_mask2)
+            pj_linked[(uint32_t) (block->pc + ((block->flags & CODEBLOCK_BYTE_MASK) ? 0x40 : 0x400)) >> 12] = 1;
     }
     /*phys may have come from get_phys()'s one-entry cache, which can be
       stale. Only fill if a fresh translation gives the same page.*/

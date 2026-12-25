@@ -2439,7 +2439,7 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     int       off_virt = 0;
     int       offset;
 
-    codegen_alloc(block, (kind == CODEGEN_LINK_ANY) ? 256 : 160);
+    codegen_alloc(block, (kind == CODEGEN_LINK_ANY) ? 300 : 200);
     link_addr_start(link_globals, sizeof(link_globals) / sizeof(link_globals[0]));
     codegen_link_direct_rout[kind] = &block_write_data[block_pos];
 
@@ -2463,8 +2463,18 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     host_arm64_LDR_IMM_W(block, REG_W7, REG_CPUSTATE, rep_state_offset(&cpu_state.link_floor));
     offset = link_addr(block, REG_X8, &cpu_events);
     host_arm64_LDR_IMM_W(block, REG_W17, REG_X8, offset + offsetof(cpu_events_t, irq));
-    host_arm64_LDR_IMM_X(block, REG_X3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
-    host_arm64_LDP_IMM_X(block, REG_X5, REG_X15, slot, LINK_SLOT(state));
+    if (pj_mode & 16) {
+        host_arm64_LDR_IMM_W(block, REG_W3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+        host_arm64_LDR_IMM_W(block, REG_W4, REG_CPUSTATE, rep_state_offset(&cpu_state.link_epoch));
+        host_arm64_LDR_IMM_W(block, REG_W5, slot, LINK_SLOT(state));
+        host_arm64_LDR_IMM_W(block, REG_W9, slot, LINK_SLOT(epoch));
+        host_arm64_LDR_IMM_X(block, REG_X15, slot, LINK_SLOT(entry));
+        host_arm64_ORRX_REG(block, REG_X3, REG_X3, REG_X4, 32);
+        host_arm64_ORRX_REG(block, REG_X5, REG_X5, REG_X9, 32);
+    } else {
+        host_arm64_LDR_IMM_X(block, REG_X3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+        host_arm64_LDP_IMM_X(block, REG_X5, REG_X15, slot, LINK_SLOT(state));
+    }
     host_arm64_CMP_REG(block, REG_W14, REG_W7);
     host_arm64_CCMP_REG_GT(block, REG_W17, REG_WZR, 0);
     host_arm64_CCMPX_REG_EQ(block, REG_X3, REG_X5, 0);

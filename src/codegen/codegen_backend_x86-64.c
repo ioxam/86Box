@@ -85,6 +85,7 @@ static void *codegen_link_rout[2];
 static void *codegen_link_direct_rout[CODEGEN_LINK_KINDS];
 /*Exits emitted so far for the block being compiled; each gets its own slot*/
 static int link_site;
+static void lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p);
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
@@ -494,6 +495,8 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     host_x86_CMP64_REG_REG(block, REG_RCX, REG_R11);
     same_epoch = host_x86_JZ_long(block);
     jump_long_here(new_dirty);
+    if (pj_mode & 1)
+        lx_abs(block, 0, 1, 0xff, 0, &pj_cnt[27]);
     host_x86_ADD32_ABS_IMM(block, &cpu_state.link_epoch, 1);
     jump_long_here(same_epoch);
 #    endif
@@ -2704,7 +2707,7 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     static const uint8_t ret[1] = { 0xc3 };
     const int            slot   = (kind == CODEGEN_LINK_ANY) ? REG_RBX : REG_RAX;
     int32_t             *key_miss[2];
-    int32_t             *slow[3];
+    int32_t             *slow[4];
     int32_t             *cached;
     void                *key_done = NULL;
 
@@ -2733,8 +2736,16 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     lx_abs(block, 0, 0, 0x8b, REG_R9, &cpu_events.irq);
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     slow[1] = rx_jcc(block, RX_CC_NZ);
-    rx_rm(block, 0, 1, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state.link_short));
-    rx_rm(block, 0, 1, 0x3b, REG_R9, slot, LINK_SLOT(state));
+    if (pj_mode & 16) {
+        rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state.link_short));
+        rx_rm(block, 0, 0, 0x3b, REG_R9, slot, LINK_SLOT(state));
+        slow[3] = rx_jcc(block, RX_CC_NZ);
+        rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state.link_epoch));
+        rx_rm(block, 0, 0, 0x3b, REG_R9, slot, LINK_SLOT(epoch));
+    } else {
+        rx_rm(block, 0, 1, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state.link_short));
+        rx_rm(block, 0, 1, 0x3b, REG_R9, slot, LINK_SLOT(state));
+    }
     slow[2] = rx_jcc(block, RX_CC_NZ);
 
     /*The C loop's stores. R14 is positive*/
@@ -2763,6 +2774,8 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     pj_inc2(block, kind);
     rx_bytes(block, ret, 1);
 
+    if (pj_mode & 16)
+        rx_patch(slow[3], (kind == CODEGEN_LINK_ANY) ? link_key_done[1] : codegen_link_rout[1]);
     for (int c = 0; c < 3; c++) {
         void *to = (kind == CODEGEN_LINK_ANY) ? link_key_done[1] : codegen_link_rout[1];
 

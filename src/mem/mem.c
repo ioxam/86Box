@@ -767,6 +767,7 @@ flush_read_lookup(void)
         readlnext[set]  = 0;
     }
     mem_held_lock_drop();
+    pj_cnt[20]++;
     codegen_link_epoch_move();
 }
 
@@ -842,6 +843,7 @@ drop_ring0_read_entry(int c)
         readlookup_flags[readlookup[c]]      = 0;
         readlookup2[readlookup[c] | 1048576] = LOOKUP_INV;
         readlookup[c]                        = 0xffffffff;
+        pj_cnt[21]++;
         codegen_link_epoch_move_cpu();
     }
 }
@@ -1353,7 +1355,11 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         if (is_cpu_thread && ((uint32_t) readlookup[cur_rln] == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
         readlookup2[large_offset | readlookup[cur_rln]] = LOOKUP_INV;
-        codegen_link_epoch_move_cpu();
+        pj_cnt[22]++;
+        if (!large_offset && pj_linked[readlookup[cur_rln]])
+            pj_cnt[23]++;
+        if (!(pj_mode & 4) || (!large_offset && pj_linked[readlookup[cur_rln]]))
+            codegen_link_epoch_move_cpu();
         if (!large_offset)
             readlookup_flags[readlookup[cur_rln]] = 0;
         if (mem_held_num)
@@ -3428,6 +3434,7 @@ mem_mark_dirty(uint64_t *word, uint64_t bits)
 {
     if (bits & ~*word) {
         *word |= bits;
+        pj_cnt[26]++;
         codegen_link_epoch_move();
     }
 }

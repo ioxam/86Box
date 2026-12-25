@@ -13,10 +13,10 @@
 #define BLOCK_MASK  0xffff
 #define BLOCK_START 0
 
-#define HASH_SIZE   0x20000
-#define HASH_MASK   0x1ffff
+#define HASH_SIZE   0x100000
+#define HASH_MASK   ((pj_mode & 8) ? 0xfffff : 0x1ffff)
 
-#define HASH(l)     ((l) &0x1ffff)
+#define HASH(l)     ((l) & HASH_MASK)
 
 #define BLOCK_MAX   0x3e8
 

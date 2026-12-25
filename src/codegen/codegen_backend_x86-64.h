@@ -8,14 +8,14 @@
 #define BLOCK_MASK  0x1ffff
 #define BLOCK_START 0
 
-#define HASH_SIZE   0x20000
-#define HASH_MASK   0x1ffff
+#define HASH_SIZE   0x100000
+#define HASH_MASK   ((pj_mode & 8) ? 0xfffff : 0x1ffff)
 
 /* The block hash takes the physical address's bits above 128K too: with the
    low 17 alone, code at the same offset in different 128K regions (the
    kernel's and a driver's, two processes' copies) fought for one slot and
    went to the tree walk each time. */
-#define HASH(l)     (((l) ^ ((l) >> 17)) & 0x1ffff)
+#define HASH(l)     (((l) ^ ((l) >> ((pj_mode & 8) ? 20 : 17))) & HASH_MASK)
 
 #define BLOCK_MAX   0x3c0
 
