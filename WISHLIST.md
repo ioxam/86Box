@@ -44,6 +44,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found with A3; the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | set aside 2026-12-24: needs a 386 guest |
 | A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | set aside 2026-12-24: needs testing in a guest with a Voodoo 1 and a Voodoo 2, as S17 |
 | A12 | A pending FPU error may freeze the recompiler | seen in our test runner: such an instruction takes no time, so the loop never ends; to be reproduced in the full program | small | in work |
+| A13 | Sound sometimes stops for good in Windows 98 (SB AWE64 Gold) | in 4 of 21 runs at full host speed where Media Player followed Half-Life, and in 0 of 97 without Half-Life before: both videos never ended, the MP3 test ran 50% faster than usual, and Quake III then stayed black. Seen on upstream of 24 and 25 December, only on the M6 so far. Cause unknown; whether it also happens at normal speed is not tested | small to find | open: reproduce it on its own first |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | set aside 2026-12-24: needs guests with a Matrox card and its drivers |
 
 ## 3. For users
@@ -96,3 +97,4 @@ In this order, after what is in work (24 December 2026).
 - 2026-12-24, 19:30: S14 and A1 merged. S17 and the fixes from A3 and A4 stay local for now.
 - 2026-12-24, later: what needs hardware, guests or games we don't have is set aside: S9, S11, S17, A2, A3, A5, A7, A9, A11 and the 386/486 part of A4. They come back when we have the setup.
 - 2026-12-24, 21:40: A12, S8 and S18 begun. Everything else that is open moved to section 5, Later.
+- 2026-12-25, 14:40: A13 added.
