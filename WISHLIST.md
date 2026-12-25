@@ -31,7 +31,7 @@ When a point changes, update its status and add a line to the log at the end. Do
 | S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | set aside 2026-12-25: measured on both hosts, not worth doing. Rewritten code costs at most 0.35% in real programs, very large programs at most 1.2% that could be avoided |
 | S9 | The four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 | the only slow ones a user found among about 1200 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)); cause unknown | set aside 2026-12-24: needs the games |
 | S19 | Jumps between compiled blocks, both hosts | still the largest single cost: 16-33% of the emulation thread on the 9950X3D. Each jump repeats checks that can only fail after something has changed | written and independently checked: 7-Zip +13 to +18% on the M6 and +16 to +27% on the 9950X3D, Doom, Cinebench, Quake and video faster on both; waiting for review |
-| S20 | Video playback on Voodoo3/Banshee: lines that did not change | 87% of the lines of a video are the same as at the last refresh, but were converted and scaled again | written and independently checked: video +8% on the M6, +5% on the 9950X3D; waiting for review |
+| S20 | Video playback on Voodoo3/Banshee: lines that did not change | 87% of the lines of a video are the same as at the last refresh, but were converted and scaled again | written and independently checked: video +8% on the M6, +5% on the 9950X3D; sent, [#10386](https://github.com/86Box/86Box/pull/10386) |
 
 ### Next speed points, in order
 
@@ -65,6 +65,7 @@ Tried for this list and dropped: longer blocks (guest timing changes, no sure ga
 | A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | set aside 2026-12-24: needs testing in a guest with a Voodoo 1 and a Voodoo 2, as S17 |
 | A12 | A pending FPU error may freeze the recompiler | seen in our test runner: such an instruction takes no time, so the loop never ends; to be reproduced in the full program | small | reproduced: 86Box hung in 25 of 25 test cases on both hosts; no real program known that does it. Fixed and independently checked, waiting for review |
 | A13 | Sound sometimes stops for good in Windows 98 (SB AWE64 Gold) | in 4 of 21 runs at full host speed where Media Player followed Half-Life, and in 0 of 97 without Half-Life before: both videos never ended, the MP3 test ran 50% faster than usual, and Quake III then stayed black. Seen on upstream of 24 and 25 December, only on the M6 so far. Cause unknown; whether it also happens at normal speed is not tested | small to find | open: reproduce it on its own first |
+| A14 | ALi Aladdin V boards lose a waiting IRQ 13 | the ACPI timer shares IRQ 13 by default on this chipset; each time it wraps (every 2.3 s) 86Box lowers the line and wipes a request another device has pending. Found with the A12 test program on an ASUS P5A, in 1 of about 7 long waits; same on master's code | small | cause known and seen in a log; not fixed |
 | A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | set aside 2026-12-24: needs guests with a Matrox card and its drivers |
 
 ## 3. For users
@@ -119,3 +120,4 @@ In this order, after what is in work (24 December 2026).
 - 2026-12-24, 21:40: A12, S8 and S18 begun. Everything else that is open moved to section 5, Later.
 - 2026-12-25, 14:40: A13 added.
 - 2026-12-25, 15:20: new profiles on both hosts; S21-S29 added in order. S19, S20 and A12 written, waiting for review. S8 set aside. S18: idea chosen, being written.
+- 2026-12-25, 19:10: S20 sent (#10386). S19 and A12 tested on 23 CPUs in DOS machines and all 59 CPU families in the test runner, no difference. A14 added.
