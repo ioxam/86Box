@@ -40,7 +40,7 @@ From new profiles of upstream of 24 and 25 December 2026 on both hosts. The gain
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
 | S21 | Sound cards: one timer event per 20 ms instead of one per sample | five sound sources cause about half of all timer events (some 220,000 a second), and each sends the recompiler back to the main loop | Cinebench +4%, 7-Zip +6%, Quake +4%, 3DMark2000 +3% | processor time: Cinebench -5%, 7-Zip -4%, video -3.5%, MP3 -8% | medium / medium | open |
-| S22 | Voodoo card: the remaining fields that several threads write side by side | what S10 left: fields read at every write to the card stand next to ones another thread writes | 3DMark2000 processor test +12% | about 2-4% less processor time in 3DMark2000 (one run) | small / very low | open; quickest win |
+| S22 | Voodoo card: the remaining fields that several threads write side by side | what S10 left: fields read at every write to the card stand next to ones another thread writes | 3DMark2000 processor test +12% | about 2-4% less processor time in 3DMark2000 (one run) | small / very low | in work since 2026-12-25 |
 | S23 | REP MOVSD to video memory: translate the address once a page | today once for every 4 bytes: 1.4 million page walks a second in DOS Quake | DOS Quake 9% less time; 3DMark2000's 8 and 16 MB texture tests about +36% frames | DOS Quake 6% less; the same tests +25 to +31% | small to medium / medium | open |
 | S24 | The other periodic timers: memory refresh, screen lines, keyboard, the Voodoo 1/2 line timer on a Voodoo3 | most of the other half of the timer events; same method as S21 | +1 to +2.4% on top of S21 | 2-3% less processor time on top of S21, MP3 9% | small to medium / medium | open, after S21 |
 | S25 | 2D drawing on Voodoo3/Banshee by rows instead of pixels | 97-99% of the pixels in WinBench are plain copies and fills, but each goes through every test | WinBench score +3% (one pair) | +4% (one pair) | medium / medium | open |
@@ -50,6 +50,13 @@ From new profiles of upstream of 24 and 25 December 2026 on both hosts. The gain
 | S29 | Block jumps written straight into the code | the largest cost that is left: every exit still runs 16-20 shared instructions | unknown, macOS may make it too dear | perhaps 6-15%, a guess | large / high | open: small test first |
 
 Tried for this list and dropped: longer blocks (guest timing changes, no sure gain on the M6), returning to the remembered block after a timer (S21 and S24 remove most of these returns), FDIV with chop rounding, a fast path for writes to the card's queue (Half-Life got slower on the M6), return prediction for CALL and RET, every check written into every exit (Cinebench 3-9% slower).
+
+### Keeping the speed we have
+
+| | What | Why it is on the list | When | Status |
+|---|---|---|---|---|
+| S30 | Regression check: the same programs on current master and on a fixed reference, on both hosts | each change was compared with the master of its day, so small losses that add up, or a later merge by someone else, would go unseen | **only when necessary:** after a merge that touches the recompiler, memory access or the Voodoo card in a way our own tests did not cover; after `version/next` and master are merged (A16); or when a figure looks lower than before. Not after every merge, and not on a schedule. Short runs, 10 to 15 minutes a host | waiting for a reason. Reference: master `38bd9f438` (S18 included) |
+| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged; the estimates for S24 to S29 are the most likely to have changed | after S21, which removes about half of all timer events and changes the picture again; before starting S24 to S29 | open, after S21 |
 
 ## 2. Fixes and accuracy
 
@@ -126,3 +133,4 @@ In this order, after what is in work (24 December 2026).
 - 2026-12-25, 21:00: S19 (#10400) and A12 (#10401) merged. A14 fixed and sent (#10412).
 - 2026-12-25, 22:10: S18 written and checked. A13 solved: our test script, not 86Box.
 - 2026-12-25, night: A14 (#10412) and S18 (#10423) merged, and a fix for two K5 tests our softfloat work had left without a definition (#10424). A15 and A16 added.
+- 2026-12-26: S22 in work. S30 (regression check, only when necessary) and S31 (new profiles after S21) added.
