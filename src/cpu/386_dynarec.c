@@ -585,6 +585,7 @@ void
 update_tsc_write(uint64_t new_tsc)
 {
     cpu_state.tsc_end += new_tsc - tsc;
+    cpu_state.link_short = 0;
 }
 
 /* dbg is a constant, cpu_debug_regs_486 as the block starts: each caller below
@@ -766,6 +767,8 @@ exec386_dynarec_dyn(const int dbg)
     uint32_t start_pc  = 0;
     uint32_t phys_addr = get_phys(cs + cpu_state.pc);
     int      hash;
+    if ((pj_mode & 1) && !(++pj_cnt[12] & 0xffff))
+        pj_dump();
     codeblock_t *block;
     int valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
@@ -966,6 +969,8 @@ exec386_dynarec_dyn(const int dbg)
         const int link = codegen_block_link;
 
         /* from may predate the reset that turned linking off. */
+        if (pj_mode & 1)
+            pj_cnt[from ? 13 : 14]++;
         if ((from != NULL) && link)
             codegen_link_patch(from, block, phys_addr);
 #    else
@@ -1052,12 +1057,16 @@ exec386_dynarec_dyn(const int dbg)
 
                 cpu_state.pc++;
 
+                pj_follow = 0;
                 codegen_generate_call(opcode, x86_opcodes[(opcode | cpu_state.op32) & 0x3ff], fetchdat, cpu_state.pc, cpu_state.pc - 1);
                 codegen_block_version_check_ins(cs + cpu_state.oldpc);
+                const int pj_end = cpu_block_end;
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                if (pj_follow && !pj_end && !cpu_state.abrt)
+                    cpu_block_end = 0;
 
                 if (x86_was_reset)
                     break;
@@ -1523,9 +1532,13 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             }
 
             if (cycdiff > 0) {
-                if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc))
+                if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc)) {
+                    pj_cnt[15]++;
                     timer_process();
+                }
             }
+            if (cycles <= 0)
+                pj_cnt[16]++;
 
 #    ifdef USE_GDBSTUB
             if (gdbstub_instruction())

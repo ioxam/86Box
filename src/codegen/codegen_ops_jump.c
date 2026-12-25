@@ -26,7 +26,9 @@ ropJMP_r8(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint
         dest_addr &= 0xffff;
 
     if (offset < 0)
-        codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
+        codegen_can_unroll(block, ir,op_pc + 1, dest_addr);
+    if (pj_mode & 256)
+        pj_can_follow(block, op_pc + 1, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 1);
     return dest_addr;
 }
@@ -39,7 +41,9 @@ ropJMP_r16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uin
     dest_addr &= 0xffff;
 
     if (offset < 0)
-        codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
+        codegen_can_unroll(block, ir,op_pc + 1, dest_addr);
+    if (pj_mode & 256)
+        pj_can_follow(block, op_pc + 2, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 2);
     return dest_addr;
 }
@@ -50,7 +54,9 @@ ropJMP_r32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uin
     uint32_t dest_addr = op_pc + 4 + offset;
 
     if (offset < 0)
-        codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
+        codegen_can_unroll(block, ir,op_pc + 1, dest_addr);
+    if (pj_mode & 256)
+        pj_can_follow(block, op_pc + 4, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 4);
     return dest_addr;
 }

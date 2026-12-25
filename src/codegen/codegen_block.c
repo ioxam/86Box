@@ -595,7 +595,10 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         slot->block == block && slot->gen == block->link_gen && slot->state == state &&
         slot->phys_page == page &&
         slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
+    {
+        pj_cnt[17]++;
         return;
+    }
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     other_target = slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs));
     if (other_target)

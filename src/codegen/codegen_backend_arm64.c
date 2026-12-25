@@ -2540,6 +2540,8 @@ link_short_clear(codeblock_t *block)
 void
 codegen_link_call(codeblock_t *block, const void *dest, int is_local)
 {
+    if (pj_mem_call(dest))
+        return;
     if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest))
         link_short_clear(block);
 }
@@ -2722,6 +2724,8 @@ codegen_backend_init(void)
     codeblock_t *block;
     uint8_t      large_block = 0;
     uint8_t      large_hash = 0;
+
+    pj_mode_read();
 
     codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
     codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);

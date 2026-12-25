@@ -236,8 +236,21 @@ void codegen_mmx_written(ir_data_t *ir, int reg);
 
 int codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t dest_addr);
 static inline int
+pj_can_follow(codeblock_t *block, uint32_t next_pc, uint32_t dest_addr)
+{
+    const uint32_t d = cs + dest_addr;
+
+    if ((block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES)) || !dest_addr || (dest_addr < next_pc) || (block->ins >= 40) || ((d ^ block->pc) & ~0xfff) || (d < block->pc) || ((d - block->pc) > 800))
+        return 0;
+    pj_follow = 1;
+    pj_cnt[40]++;
+    return 1;
+}
+static inline int
 codegen_can_unroll(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t dest_addr)
 {
+    if ((pj_mode & 512) && pj_can_follow(block, next_pc, dest_addr))
+        return 1;
     if (block->flags & CODEBLOCK_BYTE_MASK)
         return 0;
 

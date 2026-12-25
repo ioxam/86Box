@@ -2634,6 +2634,7 @@ cpu_smi_raise_direct(void)
     if (io_cycle)
         io_cycle_smi = 1;
 
+    cpu_state.link_short = 0;
     smi_line = 1;
 }
 
@@ -2653,7 +2654,7 @@ cpu_gxm_smi_io(uint16_t port, int size, int write, uint32_t val)
     gxm.smi_write = write;
     gxm.smi_data  = val;
     io_cycle_smi  = 1;
-    smi_line      = 1;
+    cpu_state.link_short = 0;    smi_line      = 1;
 }
 
 /* SMI# is a level (CS5530 data book, pin description): one asserted while
@@ -2665,7 +2666,7 @@ cpu_gxm_smi_pin_check(int was_enabled)
 {
     if (!was_enabled && gxm.smi_pin && gxm.smi_pin() && cyrix_smi_enabled()) {
         gxm.smi_ext = 1;
-        smi_line    = 1;
+        cpu_state.link_short = 0;        smi_line    = 1;
     }
 }
 
@@ -2680,7 +2681,7 @@ cpu_gxm_smi_mem(uint32_t addr, int size, uint32_t val)
     gxm.smi_size  = size;
     gxm.smi_write = 1;
     gxm.smi_data  = val;
-    smi_line      = 1;
+    cpu_state.link_short = 0;    smi_line      = 1;
 }
 
 void
@@ -2694,6 +2695,7 @@ cpu_nmi_raise_direct(void)
             endblit();
     }
 
+    cpu_state.link_short = 0;
     nmi = 1;
 }
 

@@ -7,6 +7,76 @@
 
 #include "x86_ops.h"
 #include "codegen.h"
+#include <86box/plat.h>
+#include <stdio.h>
+#include <string.h>
+int         pj_mode, pj_follow;
+uint64_t    pj_cnt[128], pj_fn_cnt[128];
+const void *pj_fn[128];
+static char pj_dir[2048];
+void
+pj_mode_read(void)
+{
+    char f[2100];
+    plat_get_exe_name(pj_dir, sizeof(pj_dir));
+    for (int c = 0; c < 7; c++) {
+        char *q = strrchr(pj_dir, '/');
+        FILE *h;
+        if (!q)
+            break;
+        *q = 0;
+        snprintf(f, sizeof(f), "%s/pjmode.txt", pj_dir);
+        h = fopen(f, "r");
+        if (h) {
+            if (fscanf(h, "%i", &pj_mode) != 1)
+                pj_mode = 0;
+            fclose(h);
+            break;
+        }
+    }
+}
+
+/*What a link checks has changed in C*/
+void
+pj_break(void)
+{
+    cpu_state.link_short = 0;
+}
+int
+pj_mem_call(const void *dest)
+{
+    return (pj_mode & 64) && ((dest == (void *) readmembl) || (dest == (void *) readmemwl) || (dest == (void *) readmemll) || (dest == (void *) readmemql)
+                              || (dest == (void *) readmemwl_eam) || (dest == (void *) readmemll_eam)
+                              || (dest == (void *) writemembl) || (dest == (void *) writememwl) || (dest == (void *) writememll) || (dest == (void *) writememql));
+}
+uint64_t *
+pj_fn_counter(const void *dest)
+{
+    int i;
+    for (i = 0; (i < 127) && pj_fn[i] && (pj_fn[i] != dest); i++)
+        ;
+    pj_fn[i] = dest;
+    return &pj_fn_cnt[i];
+}
+void
+pj_dump(void)
+{
+    static FILE *f;
+    char         n[2100];
+    if (!f) {
+        snprintf(n, sizeof(n), "%s/pjcnt.txt", pj_dir);
+        f = fopen(n, "w");
+        if (!f)
+            return;
+    }
+    fprintf(f, "%llu", (unsigned long long) tsc);
+    for (int i = 0; i < 128; i++)
+        fprintf(f, " %llu", (unsigned long long) pj_cnt[i]);
+    for (int i = 0; (i < 128) && pj_fn[i]; i++)
+        fprintf(f, " %llx:%llu", (unsigned long long) ((uintptr_t) pj_fn[i] - (uintptr_t) readmembl), (unsigned long long) pj_fn_cnt[i]);
+    fprintf(f, "\n");
+    fflush(f);
+}
 #include "x86.h"
 #include "x86seg_common.h"
 #include "x86seg.h"
@@ -1978,6 +2048,8 @@ generate_call:
         codegen_instr_first_uop       = first_uop;
         new_pc = recomp_op_table[(opcode | op_32) & recomp_opcode_mask](block, ir, opcode, fetchdat, op_32, op_pc);
         codegen_fetch_walk_fpu = 0;
+        if (pj_follow && jump_cycles)
+            codegen_accumulate_jump(ir, -1, jump_cycles);
         /* The FPU's pointers for a compiled instruction, unless its handler
            recorded them; one the recompiler left alone has them done ahead
            of its handler call below */
