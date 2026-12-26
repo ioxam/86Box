@@ -262,7 +262,8 @@ def window_place(w=800, h=600):
 
 
 def render_cfg(dest, cpu_speed=450000000, cpu_multi='4.5', softfloat=False):
-    with open(os.path.join(HERE, '86box.cfg.template')) as f:
+    # BENCH_TEMPLATE: another machine's settings, such as another video card
+    with open(os.environ.get('BENCH_TEMPLATE', os.path.join(HERE, '86box.cfg.template'))) as f:
         text = f.read()
     text = text.replace('@CPU_SPEED@', str(cpu_speed)).replace('@CPU_MULTI@', str(cpu_multi))
     if softfloat:  # 86Box's softfloat x87 instead of the recompiler's host-double one
