@@ -1,5 +1,16 @@
 #ifndef _CODEGEN_H_
 #define _CODEGEN_H_
+/*Local experiment (s26), pjmode.txt above the program or PJ_MODE*/
+#include <stdint.h>
+extern int         pj_mode, pj_bad;
+extern uint64_t    pj_cnt[128], pj_fn_cnt[128];
+extern const void *pj_fn[128];
+extern uint8_t     pj_page[1 << 20], pj_linked[0x20000];
+extern void        pj_mode_read(void);
+extern void        pj_dump(void);
+extern void        pj_break(void);
+extern int         pj_mem_call(const void *dest);
+extern uint64_t   *pj_fn_counter(const void *dest);
 
 #include <86box/mem.h>
 #include <stddef.h>

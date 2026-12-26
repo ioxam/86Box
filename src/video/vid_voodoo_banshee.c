@@ -5442,3 +5442,13 @@ const device_t velocity_200_agp_device = {
     .force_redraw  = banshee_force_redraw,
     .config        = voodoo_nomem_config
 };
+
+/*s26*/
+extern const void *pj_pure_fn[8];
+extern int         pj_pure_nr;
+__attribute__((constructor)) static void
+pj_pure_init(void)
+{
+    pj_pure_fn[pj_pure_nr++] = (const void *) banshee_write_linear;
+    pj_pure_fn[pj_pure_nr++] = (const void *) banshee_reg_readl;
+}

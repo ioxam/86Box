@@ -15,7 +15,7 @@
    low 17 alone, code at the same offset in different 128K regions (the
    kernel's and a driver's, two processes' copies) fought for one slot and
    went to the tree walk each time. */
-#define HASH(l)     (((l) ^ ((l) >> 17)) & 0x1ffff)
+#define HASH(l)     (((l) ^ ((pj_mode & 256) ? 0 : ((l) >> 17))) & 0x1ffff)
 
 #define BLOCK_MAX   0x3c0
 

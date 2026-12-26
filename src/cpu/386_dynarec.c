@@ -585,6 +585,7 @@ void
 update_tsc_write(uint64_t new_tsc)
 {
     cpu_state.tsc_end += new_tsc - tsc;
+    pj_break();
 }
 
 /* dbg is a constant, cpu_debug_regs_486 as the block starts: each caller below
@@ -766,6 +767,8 @@ exec386_dynarec_dyn(const int dbg)
     uint32_t start_pc  = 0;
     uint32_t phys_addr = get_phys(cs + cpu_state.pc);
     int      hash;
+    if ((pj_mode & 1) && !(++pj_cnt[12] & 0xffff))
+        pj_dump();
     codeblock_t *block;
     int valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
@@ -818,8 +821,33 @@ exec386_dynarec_dyn(const int dbg)
                 valid_block = (codeblock_pc_cs(new_block) == key) && (new_block->phys == phys_addr) && !((new_block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((new_block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
                 if (valid_block) {
                     block = new_block;
-                    codeblock_hash[hash] = get_block_nr(block);
-                    codegen_link_epoch_move();
+                    {
+                        const uint32_t     was  = codeblock_hash[hash];
+                        const codeblock_t *o    = &codeblock[was];
+                        const int          twin = (o->phys == block->phys) && (o->pc == block->pc) && (o->_cs == block->_cs);
+
+                        int more = 0; /*another block of the displaced one's key: the tree walk may find that one*/
+
+                        if (was && o->valid) {
+                            const uint64_t     k = o->_cs | ((uint64_t) o->phys << 32);
+                            const codeblock_t *n = pages[o->phys >> 12].head ? &codeblock[pages[o->phys >> 12].head] : NULL;
+
+                            while (n) {
+                                const uint64_t w = n->_cs | ((uint64_t) n->phys << 32);
+
+                                more |= (n != o) && (w == k) && (n->pc == o->pc);
+                                n = (k < w) ? (n->left ? &codeblock[n->left] : NULL) : (n->right ? &codeblock[n->right] : NULL);
+                            }
+                        }
+                        pj_cnt[39] += pj_linked[was] && more;
+                        pj_cnt[24]++;
+                        pj_cnt[28] += pj_linked[was];
+                        pj_cnt[29] += pj_linked[was] && twin;
+                        pj_cnt[36] += pj_linked[was] && (o->phys == block->phys) && !twin;
+                        codeblock_hash[hash] = get_block_nr(block);
+                        if ((pj_bad != 3) && (!(pj_mode & 16) || pj_linked[was]) && (!(pj_mode & 2048) || twin) && (!(pj_mode & 4096) || more))
+                            codegen_link_epoch_move();
+                    }
                 }
             }
         }
@@ -966,6 +994,8 @@ exec386_dynarec_dyn(const int dbg)
         const int link = codegen_block_link;
 
         /* from may predate the reset that turned linking off. */
+        if (pj_mode & 1)
+            pj_cnt[from ? 13 : 14]++;
         if ((from != NULL) && link)
             codegen_link_patch(from, block, phys_addr);
 #    else

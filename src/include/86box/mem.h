@@ -213,6 +213,7 @@ typedef struct _mem_mapping_ {
        raises no SMI, interrupt or abort; for any other it returns 0. Set with
        mem_mapping_set_write_l_run(); setting the mapping or its handlers clears it. */
     uint32_t (*write_l_run)(uint32_t addr, const uint32_t *src, uint32_t n, void *priv);
+    int pj_pure; /*s26: 0 = not looked at, 1 = its handlers change nothing a link checks but cycles and timers, 2 = may*/
 } mem_mapping_t;
 
 /* For the memory viewer, on a video card's memory: where the byte the
@@ -395,6 +396,17 @@ extern uint32_t get_phys_phys;
    read about the block they link to (codegen_link.h). */
 #if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
 extern void codegen_link_epoch_move(void);
+/*Local experiment (s26), pjmode.txt above the program or PJ_MODE*/
+#include <stdint.h>
+extern int         pj_mode, pj_bad;
+extern uint64_t    pj_cnt[128], pj_fn_cnt[128];
+extern const void *pj_fn[128];
+extern uint8_t     pj_page[1 << 20], pj_linked[0x20000];
+extern void        pj_mode_read(void);
+extern void        pj_dump(void);
+extern void        pj_break(void);
+extern int         pj_mem_call(const void *dest);
+extern uint64_t   *pj_fn_counter(const void *dest);
 extern void codegen_link_epoch_wrap(void);
 
 #    ifdef EMU_CPU_H

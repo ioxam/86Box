@@ -2472,6 +2472,7 @@ build_link_routine(codeblock_t *block, int is_short)
   routine, before any store. The trap flag is not tested, as only C sets it,
   nor the interrupt flag: a request goes to the link routine either way. TOP
   is tested by the target.*/
+static void link_short_clear(codeblock_t *block);
 static void
 build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
 {
@@ -2502,6 +2503,8 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
 
     /*No timer due and the slice not used up; no interrupt request; the state
       and the epoch of the slot. W14 = cycles, X15 = the entry*/
+    if (pj_bad == 21)
+        link_short_clear(block);
     host_arm64_LDR_IMM_W(block, REG_W14, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
     host_arm64_LDR_IMM_W(block, REG_W7, REG_CPUSTATE, rep_state_offset(&cpu_state.link_floor));
     offset = link_addr(block, REG_X8, &cpu_events);
@@ -2510,7 +2513,7 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     host_arm64_LDP_IMM_X(block, REG_X5, REG_X15, slot, LINK_SLOT(state));
     host_arm64_CMP_REG(block, REG_W14, REG_W7);
     host_arm64_CCMP_REG_GT(block, REG_W17, REG_WZR, 0);
-    host_arm64_CCMPX_REG_EQ(block, REG_X3, REG_X5, 0);
+    host_arm64_CCMPX_REG_EQ(block, REG_X3, (pj_bad >= 20) ? REG_WZR : REG_X5, 0);
     slow = host_arm64_BNE_SHORT_(block);
 
     /*The C loop's stores. X14 is positive*/
@@ -2585,6 +2588,10 @@ link_short_clear(codeblock_t *block)
 void
 codegen_link_call(codeblock_t *block, const void *dest, int is_local)
 {
+    if (pj_mem_call(dest))
+        return;
+    if (pj_bad == 8)
+        return;
     if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest))
         link_short_clear(block);
 }
@@ -2767,6 +2774,8 @@ codegen_backend_init(void)
     codeblock_t *block;
     uint8_t      large_block = 0;
     uint8_t      large_hash = 0;
+
+    pj_mode_read();
 
     codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
     codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);

@@ -9,6 +9,7 @@
 
 uint64_t TIMER_USEC;
 uint64_t timer_target;
+extern void pj_break(void);
 
 /* The due time of the timer whose callback is running, in 32:32 format. */
 int       timer_cb_active = 0;
@@ -40,7 +41,7 @@ timer_enable(pc_timer_t *timer)
     if (!timer_head) {
         timer_head = timer;
         timer->next = timer->prev = NULL;
-        timer_target = timer_head->ts_integer;
+        pj_break(), timer_target = timer_head->ts_integer;
         return;
     }
 
@@ -59,7 +60,7 @@ timer_enable(pc_timer_t *timer)
                 timer->prev->next = timer;
             else {
                 timer_head = timer;
-                timer_target = timer_head->ts_integer;
+                pj_break(), timer_target = timer_head->ts_integer;
             }
             return;
         }
@@ -148,7 +149,7 @@ timer_process(void)
         }
     }
 
-    timer_target = timer_head->ts_integer;
+    pj_break(), timer_target = timer_head->ts_integer;
 }
 
 void
@@ -170,14 +171,14 @@ timer_close(void)
     }
 
     timer_head   = NULL;
-    timer_target = 0;
+    pj_break(), timer_target = 0;
     timer_inited = 0;
 }
 
 void
 timer_init(void)
 {
-    timer_target = 0ULL;
+    pj_break(), timer_target = 0ULL;
     tsc          = 0;
 
     /* Initialise the CPU-independent timer */
@@ -288,7 +289,7 @@ timer_set_new_tsc(uint64_t new_tsc)
     }
 
     timer = timer_head;
-    timer_target = new_tsc + (int64_t)(timer_get_ts_int(timer_head) - (uint64_t)tsc);
+    pj_break(), timer_target = new_tsc + (int64_t)(timer_get_ts_int(timer_head) - (uint64_t)tsc);
 
     while (timer) {
         int64_t offset_from_current_tsc = (int64_t)(timer_get_ts_int(timer) - (uint64_t)tsc);

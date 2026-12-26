@@ -3220,3 +3220,13 @@ svga_readl_linear(uint32_t addr, void *priv)
 {
     return svga_readl_common(addr, 1, priv);
 }
+
+/*s26*/
+extern const void *pj_pure_fn[8];
+extern int         pj_pure_nr;
+__attribute__((constructor)) static void
+pj_pure_init(void)
+{
+    pj_pure_fn[pj_pure_nr++] = (const void *) svga_write;
+    pj_pure_fn[pj_pure_nr++] = (const void *) svga_write_linear;
+}

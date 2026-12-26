@@ -500,7 +500,11 @@ codegen_link_block_changed(codeblock_t *block)
     if (!codegen_block_link)
         return;
 
-    codegen_link_epoch_move_cpu();
+    pj_cnt[25]++;
+    pj_cnt[32] += pj_linked[get_block_nr(block)];
+    if ((pj_bad != 2) && (!(pj_mode & 8) || pj_linked[get_block_nr(block)]))
+        codegen_link_epoch_move_cpu();
+    pj_linked[get_block_nr(block)] = 0;
     link_gen_last++;
     if (!link_gen_last) {
         /*Wrapped. Empty every slot and renumber every block, so no value
@@ -546,6 +550,18 @@ codegen_link_exit_slot(codeblock_t *block, int site, codegen_link_kind_t *kind)
     return slot;
 }
 
+/*8192: the loop has just made every check of the target and is about to run it: the slot may have the epoch now. Not one
+  that is not fixed: its exit compares no key, or it can belong to a kept version put back, whose exit does not either*/
+static uint32_t
+pj_epoch_of(const codegen_link_slot_t *slot, const codeblock_t *block)
+{
+    if (!(pj_mode & 8192) || (!slot->fixed && (pj_bad != 12)) || block->page_mask2 || (block->runs_left >> 1) || (*block->dirty_mask & block->page_mask) ||
+        (block->chk_dirty && (block->chk_dirty[0] & block->page_mask)))
+        return slot->epoch;
+    pj_cnt[18]++;
+    return cpu_state.link_epoch;
+}
+
 void
 codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
 {
@@ -584,6 +600,12 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     } else if (((virt & rammask) & ~0xfff) != (phys & ~0xfff))
         return;
 
+    /*The pages and the block the slot's checks stand for*/
+    pj_page[virt >> 12] = 1;
+    if (block->page_mask2 && (pj_bad != 5))
+        pj_page[(uint32_t) (block->pc + ((block->flags & CODEBLOCK_BYTE_MASK) ? 0x40 : 0x400)) >> 12] = 1;
+    pj_linked[get_block_nr(block)] = 1;
+
     /*The exit's own slot, whatever it held. An interrupt or a trap may have
       been taken since a fixed one's exit*/
     slot = from;
@@ -596,7 +618,11 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         slot->block == block && slot->gen == block->link_gen && slot->state == state &&
         slot->phys_page == page &&
         slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
+    {
+        pj_cnt[17]++;
+        slot->epoch = pj_epoch_of(slot, block);
         return;
+    }
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     other_target = slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs));
     if (other_target)
@@ -623,6 +649,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->page_mask  = block->page_mask;
     slot->dirty_mask = block->dirty_mask;
     slot->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+    slot->epoch      = pj_epoch_of(slot, block);
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     if (other_target)
         codegen_link_targets[CODEGEN_LINK_TARGET(virt)] = *slot;
@@ -771,6 +798,17 @@ codegen_purge_purgable_list(void)
 /*The hand of the clock block_recycle_stale() and codegen_delete_random_block()
   sweep the blocks with*/
 static int block_clock_hand;
+/*A linked block lost its used: the epoch moves*/
+static int  pj_swept;
+static void
+pj_sweep_end(void)
+{
+    if (pj_swept && (pj_mode & 8) && (pj_bad != 6)) {
+        pj_cnt[34]++;
+        codegen_link_epoch_move();
+    }
+    pj_swept = 0;
+}
 
 /*One turn of the clock at most: the first block not run since the hand last
   passed it is deleted, to be handed out again. A block run since then is
@@ -791,13 +829,16 @@ block_recycle_stale(void)
             continue;
         if (block->used) {
             block->used = 0;
+            pj_swept |= pj_linked[block_nr];
             continue;
         }
         block_clock_hand = (block_nr + 1) & BLOCK_MASK;
         delete_block(block);
+        pj_sweep_end();
         return 1;
     }
     block_clock_hand = block_nr;
+    pj_sweep_end();
     return 0;
 }
 
@@ -1358,12 +1399,14 @@ codegen_delete_random_block(int required_mem_block)
 
             if (block->valid && block->used) {
                 block->used = 0;
+                pj_swept |= pj_linked[block_nr];
                 block_nr    = (block_nr + 1) & BLOCK_MASK;
                 continue;
             }
             if (block->valid && (!required_mem_block || block->head_mem_block)) {
                 block_clock_hand = (block_nr + 1) & BLOCK_MASK;
                 delete_block(block);
+                pj_sweep_end();
                 return;
             }
         }
@@ -1534,6 +1577,10 @@ codegen_block_init(uint32_t phys_addr)
     block_current = get_block_nr(block);
 
     block_num                 = BLOCK_HASH(phys_addr, cpu_cur_status);
+    /*The block it takes the entry from is not changed itself*/
+    pj_cnt[33] += pj_linked[codeblock_hash[block_num]];
+    if ((pj_mode & 8) && pj_linked[codeblock_hash[block_num]] && (pj_bad != 4))
+        codegen_link_epoch_move();
     codeblock_hash[block_num] = block_current;
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (block == block_checked_cooldown_block)

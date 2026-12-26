@@ -774,6 +774,30 @@ mem_ap_walked(const mem_ap_entry_t *e, uint32_t addr)
     mem_logical_addr = 0xffffffff;
 }
 
+const void *pj_pure_fn[8];
+int         pj_pure_nr;
+static void
+pj_pure_look(mem_mapping_t *map)
+{
+    map->pj_pure = (map->write_b == mem_write_ram) ? 1 : 2;
+    for (int c = 0; c < pj_pure_nr; c++) {
+        if (((const void *) map->write_b == pj_pure_fn[c]) || ((const void *) map->read_l == pj_pure_fn[c]))
+            map->pj_pure = 1;
+    }
+}
+#define PJ_DEV(map)                              \
+    do {                                         \
+        if (map) {                               \
+            if (!(map)->pj_pure)                 \
+                pj_pure_look(map);               \
+            pj_cnt[(map)->pj_pure == 1 ? 30 : 31]++; \
+        }                                        \
+        if (!(map) || ((map)->pj_pure != 1) || cpu_dr_armed) { \
+            if (pj_mode & 512)                   \
+                cpu_state.link_short = 0;        \
+        }                                        \
+    } while (0)
+
 /* The physical page of a naturally aligned access at linear addr, with what
    its walk leaves behind, or NULL for the walk to run. */
 static __inline const mem_hp_entry_t *
@@ -813,6 +837,7 @@ mem_hp_fill(uint32_t addr, uint32_t phys, const mem_mapping_t *map, int rw)
 static void
 flush_read_lookup(void)
 {
+    int pj_drop = 0;
     mem_ap_clear();
     mem_hp_clear();
     /* The page tables may have changed (CR3 load, INVLPG), so the last walk
@@ -829,6 +854,7 @@ flush_read_lookup(void)
     for (int set = 0; set < 2; set++) {
         for (int c = set << 8; c < ((set << 8) + readl_used[set]); c++) {
             if (readlookup[c] != (int) 0xffffffff) {
+                pj_drop |= pj_page[readlookup[c]];
                 readlookup2_clear(readlookup[c]);
                 readlookup2_clear(readlookup[c] | 1048576);
                 readlookup_flags[readlookup[c]] = 0;
@@ -839,7 +865,10 @@ flush_read_lookup(void)
         readlnext[set]  = 0;
     }
     mem_held_lock_drop();
-    codegen_link_epoch_move();
+    pj_cnt[20]++;
+    pj_cnt[35] += pj_drop;
+    if ((pj_bad != 1) && (pj_bad != 9))
+        codegen_link_epoch_move();
 }
 
 static void
@@ -913,8 +942,15 @@ drop_ring0_read_entry(int c)
         readlookup2_clear(readlookup[c]);
         readlookup_flags[readlookup[c]] = 0;
         readlookup2_clear(readlookup[c] | 1048576);
-        readlookup[c] = 0xffffffff;
-        codegen_link_epoch_move_cpu();
+        {
+            const int pj_was = pj_page[readlookup[c]];
+
+            readlookup[c] = 0xffffffff;
+            pj_cnt[21]++;
+            pj_cnt[37] += pj_was;
+            if ((pj_bad != 1) && (pj_bad != 11) && (!(pj_mode & 4) || pj_was))
+                codegen_link_epoch_move_cpu();
+        }
     }
 }
 
@@ -1422,7 +1458,11 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         if (is_cpu_thread && ((uint32_t) readlookup[cur_rln] == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
         readlookup2_clear(large_offset | readlookup[cur_rln]);
-        codegen_link_epoch_move_cpu();
+        pj_cnt[22]++;
+        if (!large_offset && pj_page[readlookup[cur_rln]])
+            pj_cnt[23]++;
+        if (!(pj_mode & 1024) && (pj_bad != 1) && (pj_bad != 10) && (!(pj_mode & 4) || (!large_offset && pj_page[readlookup[cur_rln]])))
+            codegen_link_epoch_move_cpu();
         if (!large_offset)
             readlookup_flags[readlookup[cur_rln]] = 0;
         if (mem_held_num)
@@ -1862,6 +1902,8 @@ readmembl(uint32_t addr)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & mem_read_rammask(addr);
 
         map = read_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->read_b)
             return map->read_b(hp_addr, map->priv);
     }
@@ -1889,6 +1931,8 @@ readmembl(uint32_t addr)
     addr = (uint32_t) (addr64 & mem_read_rammask(addr));
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
     if (map && map->read_b) {
         mem_hp_fill(mem_logical_addr, addr64, map, 0);
         return map->read_b(addr, map->priv);
@@ -1909,6 +1953,8 @@ writemembl(uint32_t addr, uint8_t val)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
 
         map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->write_b) {
             map->write_b(hp_addr, val, map->priv);
             return;
@@ -1945,6 +1991,8 @@ writemembl(uint32_t addr, uint8_t val)
     addr = (uint32_t) (addr64 & rammask);
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
     if (map && map->write_b) {
         mem_hp_fill(mem_logical_addr, addr64, map, 1);
         map->write_b(addr, val, map->priv);
@@ -2051,6 +2099,8 @@ readmembl_no_mmut_body(uint32_t addr, uint32_t a64)
         addr &= mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
     if (map && map->read_b)
         return map->read_b(addr, map->priv);
 
@@ -2097,6 +2147,8 @@ writemembl_no_mmut_body(uint32_t addr, uint32_t a64, uint8_t val)
         addr &= rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
     if (map && map->write_b)
         map->write_b(addr, val, map->priv);
 }
@@ -2129,6 +2181,8 @@ readmemwl(uint32_t addr)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & mem_read_rammask(addr);
 
         map = read_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->read_w)
             return map->read_w(hp_addr, map->priv);
     }
@@ -2196,6 +2250,8 @@ readmemwl(uint32_t addr)
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->read_w) {
         mem_hp_fill(va, addr64a[0], map, 0);
         const uint16_t val = map->read_w(addr, map->priv);
@@ -2225,6 +2281,8 @@ writememwl(uint32_t addr, uint16_t val)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
 
         map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->write_w) {
             map->write_w(hp_addr, val, map->priv);
             return;
@@ -2312,6 +2370,8 @@ writememwl(uint32_t addr, uint16_t val)
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->write_w) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_w(addr, val, map->priv);
@@ -2365,6 +2425,8 @@ readmemwl_no_mmut_body(uint32_t addr, uint32_t *a64)
         addr &= mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
 
     if (map && map->read_w)
         return map->read_w(addr, map->priv);
@@ -2435,6 +2497,8 @@ writememwl_no_mmut_body(uint32_t addr, uint32_t *a64, uint16_t val)
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->write_w) {
         map->write_w(addr, val, map->priv);
         return;
@@ -2475,6 +2539,8 @@ readmemll(uint32_t addr)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & mem_read_rammask(addr);
 
         map = read_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->read_l)
             return map->read_l(hp_addr, map->priv);
     }
@@ -2544,6 +2610,8 @@ readmemll(uint32_t addr)
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->read_l) {
         mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
         return map->read_l(addr, map->priv);
@@ -2572,6 +2640,8 @@ writememll(uint32_t addr, uint32_t val)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
 
         map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->write_l) {
             map->write_l(hp_addr, val, map->priv);
             return;
@@ -2670,6 +2740,8 @@ writememll(uint32_t addr, uint32_t val)
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->write_l) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
@@ -2729,6 +2801,8 @@ readmemll_no_mmut_body(uint32_t addr, uint32_t *a64)
         addr &= mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
 
     if (map && map->read_l)
         return map->read_l(addr, map->priv);
@@ -2801,6 +2875,8 @@ writememll_no_mmut_body(uint32_t addr, uint32_t *a64, uint32_t val)
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->write_l) {
         map->write_l(addr, val, map->priv);
         return;
@@ -2847,6 +2923,8 @@ readmemql(uint32_t addr)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
 
         map = read_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->read_l)
             return (map->read_l(hp_addr, map->priv) | ((uint64_t) map->read_l(hp_addr + 4, map->priv) << 32));
     }
@@ -2915,6 +2993,8 @@ readmemql(uint32_t addr)
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
+    PJ_DEV(map);
+
     if (map && map->read_l) {
         mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
         return map->read_l(addr, map->priv) |
@@ -2954,6 +3034,8 @@ writememql(uint32_t addr, uint64_t val)
         const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
 
         map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
+
+        PJ_DEV(map);
         if (map && map->write_l) {
             map->write_l(hp_addr, val, map->priv);
             map->write_l(hp_addr + 4, val >> 32, map->priv);
@@ -3059,6 +3141,8 @@ writememql(uint32_t addr, uint64_t val)
     addr = addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    PJ_DEV(map);
 
     if (map && map->write_l) {
         mem_hp_fill(va, addr64a[0], map, 1);
@@ -3493,11 +3577,16 @@ static void mem_phys_written_range(uint32_t addr, uint32_t len);
 
 /* Sets bits in a page's dirty_mask or in a word of its byte_dirty_mask. */
 static __inline void
-mem_mark_dirty(uint64_t *word, uint64_t bits)
+mem_mark_dirty(uint64_t *word, uint64_t bits, uint64_t present)
 {
-    if (bits & ~*word) {
+    const uint64_t set = bits & ~*word;
+
+    if (set) {
         *word |= bits;
-        codegen_link_epoch_move();
+        pj_cnt[26]++;
+        pj_cnt[38] += !!(set & present);
+        if ((pj_bad != 7) && (!(pj_mode & 32) || (set & present)))
+            codegen_link_epoch_move();
     }
 }
 
@@ -3521,14 +3610,14 @@ mem_phys_written(uint32_t addr, uint32_t len)
             uint64_t mask  = (uint64_t) 1 << c;
             uint64_t bytes = (((uint64_t) 1 << len) - 1) << lo;
 
-            mem_mark_dirty(&page->dirty_mask, mask);
-            mem_mark_dirty(&page->byte_dirty_mask[c], bytes);
+            mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
+            mem_mark_dirty(&page->byte_dirty_mask[c], bytes, page->byte_code_present_mask[c]);
             if (((page->code_present_mask & mask) || (page->byte_code_present_mask[c] & bytes)) && !page_in_evict_list(page))
                 page_add_to_evict_list(page);
         } else if (page->mem == page_ff) {
             uint64_t mask = (uint64_t) 1 << ((addr >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK);
 
-            mem_mark_dirty(&page->dirty_mask, mask);
+            mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
             if ((page->code_present_mask & mask) && !page_in_evict_list(page))
                 page_add_to_evict_list(page);
         }
@@ -3876,10 +3965,10 @@ mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page)
         uint64_t byte_mask   = (uint64_t) 1 << (addr & PAGE_BYTE_MASK_MASK);
 
         page->mem[addr & 0xfff] = val;
-        mem_mark_dirty(&page->dirty_mask, mask);
+        mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
         if ((page->code_present_mask & mask) && !page_in_evict_list(page))
             page_add_to_evict_list(page);
-        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask);
+        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask, page->byte_code_present_mask[byte_offset]);
         if ((page->byte_code_present_mask[byte_offset] & byte_mask) && !page_in_evict_list(page))
             page_add_to_evict_list(page);
     }
@@ -3903,17 +3992,17 @@ mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page)
         if ((addr & PAGE_BYTE_MASK_MASK) == PAGE_BYTE_MASK_MASK)
             mask |= (mask << 1);
         *(uint16_t *) &page->mem[addr & 0xfff] = val;
-        mem_mark_dirty(&page->dirty_mask, mask);
+        mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
         if ((page->code_present_mask & mask) && !page_in_evict_list(page))
             page_add_to_evict_list(page);
         if ((addr & PAGE_BYTE_MASK_MASK) == PAGE_BYTE_MASK_MASK) {
-            mem_mark_dirty(&page->byte_dirty_mask[byte_offset + 1], 1);
+            mem_mark_dirty(&page->byte_dirty_mask[byte_offset + 1], 1, page->byte_code_present_mask[byte_offset + 1]);
             if ((page->byte_code_present_mask[byte_offset + 1] & 1) && !page_in_evict_list(page))
                 page_add_to_evict_list(page);
         } else
             byte_mask |= (byte_mask << 1);
 
-        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask);
+        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask, page->byte_code_present_mask[byte_offset]);
 
         if ((page->byte_code_present_mask[byte_offset] & byte_mask) && !page_in_evict_list(page))
             page_add_to_evict_list(page);
@@ -3938,14 +4027,14 @@ mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page)
         if ((addr & PAGE_BYTE_MASK_MASK) > (PAGE_BYTE_MASK_MASK - 3))
             mask |= (mask << 1);
         *(uint32_t *) &page->mem[addr & 0xfff] = val;
-        mem_mark_dirty(&page->dirty_mask, mask);
-        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask);
+        mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
+        mem_mark_dirty(&page->byte_dirty_mask[byte_offset], byte_mask, page->byte_code_present_mask[byte_offset]);
         if (!page_in_evict_list(page) && ((page->code_present_mask & mask) || (page->byte_code_present_mask[byte_offset] & byte_mask)))
             page_add_to_evict_list(page);
         if ((addr & PAGE_BYTE_MASK_MASK) > (PAGE_BYTE_MASK_MASK - 3)) {
             uint32_t byte_mask_2 = 0xf >> (4 - (addr & 3));
 
-            mem_mark_dirty(&page->byte_dirty_mask[byte_offset + 1], byte_mask_2);
+            mem_mark_dirty(&page->byte_dirty_mask[byte_offset + 1], byte_mask_2, page->byte_code_present_mask[byte_offset + 1]);
             if ((page->byte_code_present_mask[byte_offset + 1] & byte_mask_2) && !page_in_evict_list(page))
                 page_add_to_evict_list(page);
         }
@@ -3980,8 +4069,8 @@ mem_phys_written_range(uint32_t addr, uint32_t len)
                     uint64_t bytes = (UINT64_MAX >> (PAGE_BYTE_MASK_MASK - hi)) & (UINT64_MAX << lo);
                     uint64_t mask  = (uint64_t) 1 << c;
 
-                    mem_mark_dirty(&page->dirty_mask, mask);
-                    mem_mark_dirty(&page->byte_dirty_mask[c], bytes);
+                    mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
+                    mem_mark_dirty(&page->byte_dirty_mask[c], bytes, page->byte_code_present_mask[c]);
                     if ((page->code_present_mask & mask) || (page->byte_code_present_mask[c] & bytes))
                         code = 1;
                 }
@@ -3992,7 +4081,7 @@ mem_phys_written_range(uint32_t addr, uint32_t len)
                    has no byte masks: its blocks go by the 64-byte chunk. */
                 uint64_t mask = (UINT64_MAX >> (63 - ((off + n - 1) >> PAGE_BYTE_MASK_SHIFT))) & (UINT64_MAX << (off >> PAGE_BYTE_MASK_SHIFT));
 
-                mem_mark_dirty(&page->dirty_mask, mask);
+                mem_mark_dirty(&page->dirty_mask, mask, page->code_present_mask);
                 if ((page->code_present_mask & mask) && !page_in_evict_list(page))
                     page_add_to_evict_list(page);
             }
@@ -4773,6 +4862,7 @@ mem_mapping_set_handler(mem_mapping_t *map,
     map->write_l = write_l;
 
     map->write_l_run = NULL;
+    map->pj_pure     = 0;
 
     mem_mapping_recalc(map->base, map->size, map->base_ignore);
 }

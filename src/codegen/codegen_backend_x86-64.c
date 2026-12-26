@@ -2219,7 +2219,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 #        define LINK_SLOT(field) ((int32_t) offsetof(codegen_link_slot_t, field))
 #        define LINK_BLOCK(field) ((int32_t) offsetof(codeblock_t, field))
-#        define LINK_MAX_MISS    32
+#        define LINK_MAX_MISS    40
 #        define LX_CC_LE         0xe
 
 _Static_assert(offsetof(codegen_link_slot_t, epoch) == offsetof(codegen_link_slot_t, state) + 4
@@ -2388,6 +2388,12 @@ static void *link_miss_dest;
   back, and a miss restores the saved ones from the frame. All branches are
   rel32, so the routine may run across code chunks.*/
 static void
+pj_inc2(codeblock_t *block, int n)
+{
+    if (pj_mode & 1)
+        lx_abs(block, 0, 1, 0xff, 0, &pj_cnt[n]);
+}
+static void
 build_link_routine(codeblock_t *block, int is_short)
 {
     static const uint8_t ret[1]       = { 0xc3 };
@@ -2410,6 +2416,7 @@ build_link_routine(codeblock_t *block, int is_short)
     int32_t *byte_mask;
     int32_t *no_paging_2;
     int32_t *chk_none;
+    int32_t *pj_same = NULL;
     void    *nmi_done = NULL;
     void    *irq_done;
     void    *two_page_done;
@@ -2560,6 +2567,10 @@ build_link_routine(codeblock_t *block, int is_short)
     lx_abs(block, 0, 0, 0x3b, REG_R12, &get_phys_phys);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(uncached, rx_here());
+    if (pj_mode & 128) {
+        rx_rm(block, 0, 0, 0x3b, REG_R8, REG_RBX, LINK_SLOT(epoch));
+        pj_same = rx_jcc(block, RX_CC_Z);
+    }
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     no_paging = rx_jcc(block, RX_CC_NS);
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(xlat));
@@ -2619,6 +2630,7 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rr(block, 0, 0, 0x85, REG_RCX, REG_RCX);
     two_page      = rx_jcc(block, RX_CC_NZ);
     two_page_done = rx_here();
+    void *pj_same_done = rx_here();
 
     /*Every check passed: the C loop's stores, then the next block*/
     lx_abs(block, 0, 1, 0x89, REG_R10, &tsc);
@@ -2650,6 +2662,7 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_alu_ri(block, 0, 7, REG_RDX, 1);
     used_set = rx_jcc(block, RX_CC_NZ);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_RBX, LINK_SLOT(epoch));
+    pj_inc2(block, 10 + is_short);
     rx_bytes(block, ret, 1);
 
     /*Miss: the block's own epilogue, RAX still the slots*/
@@ -2692,6 +2705,16 @@ build_link_routine(codeblock_t *block, int is_short)
         rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
         miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
         rx_patch(rx_jmp(block), nmi_done);
+    }
+
+    if (pj_same) {
+        rx_patch(pj_same, rx_here());
+        rx_rm(block, 0, 0, 0x0fb6, REG_RCX, REG_RBX, LINK_SLOT(top_mask));
+        rx_rm(block, 0, 0, 0x23, REG_RCX, REG_RBP, rx_state(&cpu_state.TOP));
+        rx_rm(block, 0, 0, 0x0fb6, REG_RDX, REG_RBX, LINK_SLOT(top));
+        rx_rr(block, 0, 0, 0x39, REG_RDX, REG_RCX);
+        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+        rx_patch(rx_jmp(block), pj_same_done);
     }
 
     /*used or runs_left to change: RDI = the target block*/
@@ -2749,7 +2772,16 @@ build_link_routine(codeblock_t *block, int is_short)
     if (nr_miss > LINK_MAX_MISS)
         fatal("build_link_routine - too many miss branches\n");
     for (int c = 0; c < nr_miss; c++)
-        rx_patch(miss[c], miss_dest);
+    {
+        if (pj_mode & 1) {
+            if (!(c & 15))
+                codegen_alloc(block, 400);
+            rx_patch(miss[c], rx_here());
+            pj_inc2(block, 48 + is_short * 40 + c);
+            rx_patch(rx_jmp(block), miss_dest);
+        } else
+            rx_patch(miss[c], miss_dest);
+    }
 }
 
 /*The routine an exit calls, with RAX = its slot and RBP = &cpu_state + 128:
@@ -2758,6 +2790,7 @@ build_link_routine(codeblock_t *block, int is_short)
   to the link routine, before any store. The trap flag is not tested, as
   only C sets it, nor the interrupt flag: a request goes to the link routine
   either way. TOP is tested by the target.*/
+static void link_short_clear(codeblock_t *block);
 static void
 build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
 {
@@ -2768,7 +2801,7 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
     int32_t             *cached;
     void                *key_done = NULL;
 
-    codegen_alloc(block, (kind == CODEGEN_LINK_ANY) ? (BLOCK_MAX - JMP_LEN_BYTES) : 256);
+    codegen_alloc(block, ((kind == CODEGEN_LINK_ANY) || (pj_mode & 1)) ? (BLOCK_MAX - JMP_LEN_BYTES) : 256);
     codegen_link_direct_rout[kind] = rx_here();
 
     if (kind == CODEGEN_LINK_ANY) {
@@ -2787,9 +2820,11 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
 
     /*No timer due and the slice not used up; no interrupt request; the state
       and the epoch of the slot. R14D = cycles*/
+    if (pj_bad == 21)
+        link_short_clear(block);
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
     rx_rm(block, 0, 0, 0x3b, REG_R14, REG_RBP, rx_state(&cpu_state.link_floor));
-    slow[0] = rx_jcc(block, LX_CC_LE);
+    slow[0] = (pj_bad >= 20) ? rx_jmp(block) : rx_jcc(block, LX_CC_LE);
     lx_abs(block, 0, 0, 0x8b, REG_R9, &cpu_events.irq);
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     slow[1] = rx_jcc(block, RX_CC_NZ);
@@ -2820,10 +2855,34 @@ build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
         if (kind == CODEGEN_LINK_ANY)
             rx_patch(cached, rx_here());
     }
+    pj_inc2(block, kind);
     rx_bytes(block, ret, 1);
 
-    for (int c = 0; c < 3; c++)
-        rx_patch(slow[c], (kind == CODEGEN_LINK_ANY) ? link_key_done[1] : codegen_link_rout[1]);
+    for (int c = 0; c < 3; c++) {
+        void *to = (kind == CODEGEN_LINK_ANY) ? link_key_done[1] : codegen_link_rout[1];
+
+        if (pj_mode & 1) {
+            rx_patch(slow[c], rx_here());
+            pj_inc2(block, 3 + c);
+            if (c == 2) {
+                int32_t *z, *e;
+
+                rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
+                z = rx_jcc(block, RX_CC_Z);
+                rx_rm(block, 0, 0, 0x3b, REG_R9, slot, LINK_SLOT(state));
+                e = rx_jcc(block, RX_CC_Z);
+                pj_inc2(block, 8);
+                rx_patch(rx_jmp(block), to);
+                rx_patch(z, rx_here());
+                pj_inc2(block, 7);
+                rx_patch(rx_jmp(block), to);
+                rx_patch(e, rx_here());
+                pj_inc2(block, 9);
+            }
+            rx_patch(rx_jmp(block), to);
+        } else
+            rx_patch(slow[c], to);
+    }
     if (kind == CODEGEN_LINK_ANY)
         build_link_set_lookup(block, key_miss, key_done, link_miss_dest);
 }
@@ -2867,8 +2926,13 @@ link_short_routine(const void *dest)
 void
 codegen_link_call(codeblock_t *block, const void *dest, int is_local)
 {
-    if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest))
+    if (pj_mem_call(dest) || (pj_bad == 8))
+        return;
+    if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest)) {
+        if (pj_mode & 1)
+            lx_abs(block, 0, 1, 0xff, 0, pj_fn_counter(dest));
         link_short_clear(block);
+    }
 }
 
 /*A store of size bytes to p, in cpu_state or not, is about to be emitted*/
@@ -2918,6 +2982,8 @@ codegen_backend_init(void)
     int          c;
     uint8_t      large_block = 0;
     uint8_t      large_hash = 0;
+
+    pj_mode_read();
 
     codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
     codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);
@@ -3151,6 +3217,12 @@ codegen_link_exit(codeblock_t *block)
 
     host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
     host_x86_CALL(block, codegen_link_direct_rout[kind]);
+    if (pj_mode & 1) {
+        const uint8_t m[4] = { 0x41, 0xff, 0xe7, 0x60 + kind };
+
+        rx_bytes(block, m, 4);
+        return;
+    }
     rx_bytes(block, jmp_r15, 3);
 }
 #    endif
