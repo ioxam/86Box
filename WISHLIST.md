@@ -53,22 +53,15 @@ All in section 5 for now.
 
 ## 5. Later
 
-In this order, after what is in work (24 December 2026).
+In this order, after what is in work. Only points where it is clear what has to be done (decided 2026-12-26); the vague or blocked ones are in section 6.
 
-| | What | Why it is on the list | Size | Status |
+| | What to do | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| A10 | Two drives on one IDE position crash 86Box on every hard reset and exit | the drive's registers are freed twice; reproduced with a CD-ROM and a disk at 0:0 | small | open |
-| A4 (rest) | A false page fault when an instruction ends exactly at the end of a page | on all processors; reproduced. Usually harmless, as the system maps the next page and goes on; needs a change in about ten places, the recompiler included | medium | open |
-| U1 | Speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | out of date, and "which PC do I need" keeps being asked; we have measured numbers | small | open |
-| U3 | Paste host text into the guest | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
-| U2 | On-screen display: all drives, and a disk swap hotkey | only the first drive of each type can be controlled ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)); the project asks for help here | small to medium | open, design undecided upstream |
-| U4 | A low-lag mouse option | asked for repeatedly ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)); the lead developer does not object to a second mode | medium | open |
-| D2 | Debugging with the recompiler on ([#8535](https://github.com/86Box/86Box/pull/8535)) | waiting since November; we could test its speed and correctness on two hosts | small to test | open |
-| U6 | Mac networking without the manual setup | needs rights most users don't have, and wired Ethernet for bridging ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)); few votes | medium | open |
-| D1 | Automatic tests on Mac, ARM and Windows | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
-| U7 | Steady sound and game time on a slow host | wanted ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)), but it departs from exact timing | large, risky | open |
-| A6 | Sign of the NaN from invalid x87 operations on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
-| U5 | Machine name and notes kept with the machine | copying a machine's folder loses them ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | small | waiting: the settings rewrite upstream |
+| A10 | Stop the crash when two drives are set to the same IDE position: free each drive's registers once | 86Box crashes on every hard reset and exit; reproduced with a CD-ROM and a disk at 0:0 | small | open |
+| D1 | Run the project's existing automatic tests on macOS ARM64 and Windows too | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
+| U3 | A menu action that types the host's clipboard text into the guest as key presses | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
+| A6 | Give the NaN from invalid x87 operations a negative sign on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
+| A4 (rest) | Remove the false page fault when an instruction ends exactly at the end of a page | on all processors; reproduced. Usually harmless, as the system maps the next page and goes on; needs a change in about ten places, the recompiler included | medium | open |
 
 ## 6. Set aside
 
@@ -89,6 +82,13 @@ In this order, after what is in work (24 December 2026).
 | A5: measurements on real machines | needs the old machines set up |
 | A7: Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | needs guests with a Matrox card and its drivers; others are working on it |
 | A15: reads and writes across 4 GB, where the interpreter and compiled code don't always fault alike | only seen in random programs, and what a real CPU does is not known. Reproduced in all 59 CPU families |
+| U1: speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | not wanted, decided 2026-12-26 |
+| U2: on-screen display with all drives and a disk swap hotkey ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)) | what it should look like is undecided upstream |
+| U4: a low-lag mouse option ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)) | a wish without a defined solution |
+| U5: machine name and notes kept with the machine ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | has to wait for the settings rewrite upstream |
+| U6: Mac networking without the manual setup ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)) | no known way: it needs rights most users don't have; few votes |
+| U7: steady sound and game time on a slow host ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)) | large, no defined solution, and it departs from exact timing |
+| D2: debugging with the recompiler on ([#8535](https://github.com/86Box/86Box/pull/8535)) | someone else's change; for us only testing it |
 | Two linked Voodoo 2 cards (SLI): odd and even lines from different frames | only with vsync off in the guest, where each card swaps by itself; 31% of the screen refreshes in Unreal at normal speed, mostly a narrow band. Users report the same on real cards. Decided 2026-12-26: no change. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
 
 ### Speed points of December 2026
@@ -176,3 +176,4 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, late: only larger speed points kept: S24, S33 and S36 set aside as too small. S32 in work, S37 (four render threads) added.
 - 2026-12-26, late: S2, S7, S8, S9 and S11 moved from section 1 to section 6: small or unknown gain.
 - 2026-12-26, late: A2, A3, A5, A7 and A15 moved from section 2 to section 6: they need old hardware or guests we don't have, are run, or have no known effect. A4, A9 and A11 can now be tested in our guests.
+- 2026-12-26, late: section 5 cut to points with a clear task; U1, U2, U4, U5, U6, U7 and D2 moved to section 6.
