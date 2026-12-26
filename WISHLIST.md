@@ -6,7 +6,7 @@ What we could work on next, and why each point is here. Started 24 December 2026
 **How they are ordered:** by what they bring to users against the work and risk. Votes are few everywhere, so the order is a judgement.
 **Status words:** *open*, *in work*, *waiting* (for what), *done*. "Read in the code" means nobody has reproduced it yet. Someone else having started is noted, not a reason to skip.
 
-When a point changes, update its status and add a line to the log at the end. Points that are done move to section 6. Points we won't do are deleted; the reason goes into the log.
+When a point changes, update its status and add a line to the log at the end. Points that are done move to section 3. Points we won't do are deleted; the reason goes into the log.
 
 ## 1. Speed (our profiles)
 
@@ -38,32 +38,12 @@ Only points we can finish without old hardware (decided 2026-12-26).
 
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code, then compared with results recorded on a real 386 | small | all four reproduced; three fixed. SHLD/SHRD and DR7 are not sent; since 2026-12-25 we have DOS machines with a 386 and a 486 to test them in. IRET, on all processors: not sent, kept local. The page fault: section 5 |
+| A4 | Three CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486 | read in the code, then compared with results recorded on a real 386 | small | all reproduced and fixed. SHLD/SHRD and DR7 are not sent; since 2026-12-25 we have DOS machines with a 386 and a 486 to test them in. IRET, on all processors: not sent, kept local |
 | A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found by running 1.34 million cases recorded on a real 386 ([SingleStepTests](https://github.com/SingleStepTests/80386)); the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | open: the right results are in those recordings, and since 2026-12-25 we have a DOS machine with a 386 to test in |
 | A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | open: since 2026-12-26 we have guests with a Voodoo 1 and a Voodoo 2 to test in |
 | A16 | Check our speed work once `version/next` and master are merged | the two branches differ by more than 190 commits each, and [#10359](https://github.com/86Box/86Box/pull/10359) (per-CPU state, for `version/next`) moves the code S18 changes: `cpu.h`, `mem.c`, both recompiler backends. A wrong merge could cost speed or break the limit tests without anyone noticing; look first at the two status bits (CPU_STATUS_NOTWIDE0DS/SS) and the `_hi` lookup tables | small | waiting for that merge. Then: recompiler checks, timing tests, random programs on all CPU families, DOS machines, one speed run on both hosts. Read 2026-12-26 (not built or run): 33 of our 39 changes are in `version/next`, and #10359 keeps them all with one emulated CPU. Two things to check: S23 (#10459) will not compile after the merge until six names are changed, and on ARM64 with the softfloat FPU a compiled FNSTSW AX (#10285) reads the upper half of EAX from the wrong place |
 
-## 3. For users
-
-All in section 5 for now.
-
-## 4. For developers
-
-All in section 5 for now.
-
-## 5. Later
-
-In this order, after what is in work. Only points where it is clear what has to be done (decided 2026-12-26).
-
-| | What to do | Why it is on the list | Size | Status |
-|---|---|---|---|---|
-| A10 | Stop the crash when two drives are set to the same IDE position: free each drive's registers once | 86Box crashes on every hard reset and exit; reproduced with a CD-ROM and a disk at 0:0 | small | open |
-| D1 | Run the project's existing automatic tests on macOS ARM64 and Windows too | they run on Linux x86-64 only, so the ARM64 recompiler is built but never tested | small to medium | open |
-| U3 | A menu action that types the host's clipboard text into the guest as key presses | [discussion 4946](https://github.com/86Box/86Box/discussions/4946); timed key presses already exist, so half the work is done | small to medium | open |
-| A6 | Give the NaN from invalid x87 operations a negative sign on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
-| A4 (rest) | Remove the false page fault when an instruction ends exactly at the end of a page | on all processors; reproduced. Usually harmless, as the system maps the next page and goes on; needs a change in about ten places, the recompiler included | medium | open |
-
-## 6. Done
+## 3. Done
 
 Merged unless the row says otherwise. Plus = faster.
 
@@ -133,4 +113,5 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, late: S2, S7, S8, S9 and S11 moved from section 1 to section 6: small or unknown gain.
 - 2026-12-26, late: A2, A3, A5, A7 and A15 moved from section 2 to section 6: they need old hardware or guests we don't have, are run, or have no known effect. A4, A9 and A11 can now be tested in our guests.
 - 2026-12-26, late: section 5 cut to points with a clear task; U1, U2, U4, U5, U6, U7 and D2 moved to section 6.
-- 2026-12-26, late: the section "Set aside" removed. Its points, with what was measured and why they were dropped, are in the [version before that](https://github.com/ioxam/86Box/blob/53d5b8693/WISHLIST.md). Done is section 6 now.
+- 2026-12-26, late: the section "Set aside" removed. Its points, with what was measured and why they were dropped, are in the [version before that](https://github.com/ioxam/86Box/blob/53d5b8693/WISHLIST.md).
+- 2026-12-26, late: the sections "For users", "For developers" and "Later" removed (A6, A10, D1, U3 and the rest of A4); they are in the same earlier version. Done is section 3 now.
