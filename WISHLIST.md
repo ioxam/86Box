@@ -10,14 +10,6 @@ When a point changes, update its status and add a line to the log at the end. Po
 
 ## 1. Speed (our profiles)
 
-| | What | Why it is on the list | Status |
-|---|---|---|---|
-| S2 | Timer insertion | 1-2% everywhere; each insertion walked a list through memory | set aside 2026-12-24: exact, but no measurable gain |
-| S7 | Thread priority on macOS | emulation, video and Rage 128 threads ask for a high priority; Voodoo, ViRGE and sound threads do not. Cheap to try | set aside: tried on the M6, no change |
-| S11 | The same in the S3, ViRGE, Matrox and Mach64 command queues | they keep the same kind of counters side by side | set aside 2026-12-24: needs guests with those cards and their drivers. Since 2026-12-26 we have one with an S3 ViRGE; the others are still missing |
-| S8 | Self-modifying code and very large programs in the recompiler | first on the project's own list of areas that need people ([blog, July 2026](https://86box.net/2026/07/03/help-needed.html)); [#8829](https://github.com/86Box/86Box/pull/8829) and [#8917](https://github.com/86Box/86Box/pull/8917) are open | set aside 2026-12-25: measured on both hosts, not worth doing. Rewritten code costs at most 0.35% in real programs, very large programs at most 1.2% that could be avoided |
-| S9 | The four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 | the only slow ones a user found among about 1200 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)); cause unknown | set aside 2026-12-24: needs the games |
-
 ### Next speed points, in order
 
 Only points that can bring clearly more than a few percent in a real program are kept here (decided 2026-12-26). Smaller ones are in section 6.
@@ -90,6 +82,11 @@ In this order, after what is in work (24 December 2026).
 | Moving rarely used code away on x86-64 | built and measured: no gain |
 | Fewer checks in x86-64 block jumps | built and measured: fewer instructions, no gain; see S6 |
 | NVIDIA cards, save states, several CPUs, Sound Blaster Live! | large; declined, or in others' hands |
+| S2: timer insertion | tried and exact, but no measurable gain |
+| S7: a higher thread priority on macOS for the Voodoo, ViRGE and sound threads | tried on the M6, no change |
+| S8: self-modifying code and very large programs in the recompiler ([#8829](https://github.com/86Box/86Box/pull/8829), [#8917](https://github.com/86Box/86Box/pull/8917)) | measured on both hosts: rewritten code costs at most 0.35% in real programs, very large programs at most 1.2% that could be avoided |
+| S9: the four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)) | gain and cause unknown; needs the games |
+| S11: counters side by side in the S3, ViRGE, Matrox and Mach64 command queues | gain unknown; needs guests with those cards. We have one for the S3 ViRGE only |
 | Two linked Voodoo 2 cards (SLI): odd and even lines from different frames | only with vsync off in the guest, where each card swaps by itself; 31% of the screen refreshes in Unreal at normal speed, mostly a narrow band. Users report the same on real cards. Decided 2026-12-26: no change. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
 
 ### Speed points of December 2026
@@ -175,3 +172,4 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, night: S17 merged.
 - 2026-12-26, night: S32 measured again with S17 in; #10359 read for A16.
 - 2026-12-26, late: only larger speed points kept: S24, S33 and S36 set aside as too small. S32 in work, S37 (four render threads) added.
+- 2026-12-26, late: S2, S7, S8, S9 and S11 moved from section 1 to section 6: small or unknown gain.
