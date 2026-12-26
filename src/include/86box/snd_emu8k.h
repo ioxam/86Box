@@ -472,6 +472,7 @@ typedef struct emu8k_t {
     int32_t buffer[WTBUFLEN * 2];
 
     const int *clock; /* NULL: the shared wavetable clock */
+    int        clock_own; /* The clock is no source's but the worker copy's own. */
 
     uint16_t addr;
 

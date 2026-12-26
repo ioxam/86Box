@@ -308,6 +308,14 @@ sound_source_class_now(sound_source_t *src)
     return frames;
 }
 
+/* The timer counts the samples itself, up to the block's last one, which calls
+   sound_source_poll(). To be called again when any of these change. */
+static void
+sound_source_count(sound_source_t *src)
+{
+    timer_count(&src->timer, &src->pos, src->latch, src->buffer_size - 1 - src->pos);
+}
+
 /* The CPU clock has changed, and with it the timer units: each source's
    period is worked out again, and the sample being made keeps the time it has
    left, at the new clock. What the running blocks have so far keeps the length
@@ -315,6 +323,8 @@ sound_source_class_now(sound_source_t *src)
 void
 sound_source_speed_changed(void)
 {
+    timer_sync();
+
     for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
         const double   rate    = (src->req_rate > 0.0) ? src->req_rate : (double) src->sample_rate;
         const uint64_t old     = src->latch;
@@ -355,6 +365,7 @@ sound_source_speed_changed(void)
         }
 
         src->latch = latch;
+        sound_source_count(src);
     }
 
     for (int i = 0; i < I_MAX; i++) {
@@ -375,6 +386,8 @@ sound_source_class_pending(const uint8_t stream)
 
     if (stream >= I_MAX)
         return 0;
+
+    timer_sync();
 
     src = sound_source_class_first(stream + 1);
     mix = &class_mix[stream];
@@ -403,6 +416,8 @@ sound_source_phase_delay(void *priv, pc_timer_t *timer, uint64_t latch)
     int64_t               period;
     int64_t               diff;
 
+    timer_sync();
+
     if ((ref == NULL) || !ref->latch || !timer_is_enabled((pc_timer_t *) &ref->timer))
         return latch;
 
@@ -424,7 +439,7 @@ sound_source_get_pos(void *priv)
 {
     const sound_source_t *src = (sound_source_t *) priv;
 
-    return src->pos;
+    return sound_clock_now(&src->pos);
 }
 
 static void
@@ -477,9 +492,13 @@ void
 sound_source_set_sample_rate(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
+    double          now;
+
+    timer_sync();
+
     /* The running block is dropped: its time is silence, and the first new
        sample starts now. */
-    const double    now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
+    now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
 
     sound_source_do_close(src);
     sound_source_dealloc_buffers(src);
@@ -490,6 +509,7 @@ sound_source_set_sample_rate(void *priv)
     sound_source_alloc_buffers(src);
     sound_source_do_init(src);
 
+    sound_source_count(src);
     timer_set_delay_u64(&src->timer, src->latch);
     src->tsplit = -1;
     src->tfix   = 0.0;
@@ -621,10 +641,14 @@ sound_source_block(sound_source_t *src, const int frames)
 static void
 sound_source_switch_rate(sound_source_t *src)
 {
-    void *       old;
+    void * old;
+    double now;
+
+    timer_sync();
+
     /* The first sample at the new rate is one new period from now: the time
        since the last one at the old rate is in neither. */
-    const double now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
+    now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
 
     if (src->pos > 0)
         sound_source_block(src, src->pos);
@@ -646,6 +670,7 @@ sound_source_switch_rate(sound_source_t *src)
 
     /* The next sample at the new rate is one new period away. */
     if (timer_is_enabled(&src->timer)) {
+        sound_source_count(src);
         timer_set_delay_u64(&src->timer, src->latch);
         src->tsplit = -1;
         src->tfix   = 0.0;
@@ -658,6 +683,9 @@ sound_source_poll(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
 
+    /* The block's last sample: the timer has counted the others, and goes on
+       with those of the next block. */
+    timer_count(&src->timer, &src->pos, src->latch, src->buffer_size - 1);
     timer_advance_u64(&src->timer, src->latch);
 
     src->pos++;
@@ -667,8 +695,10 @@ sound_source_poll(void *priv)
 
         src->pos = 0;
 
-        if (src->req_rate != 0.0)
+        if (src->req_rate != 0.0) {
             sound_source_apply_rate(src);
+            sound_source_count(src);
+        }
     }
 }
 
@@ -760,7 +790,9 @@ sound_source_init(const device_t *info)
     src->buffer_size        = src->sample_rate / 50;
     src->latch              = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) src->sample_rate));
 
-    timer_add(&src->timer, sound_source_poll, src, 1);
+    timer_add(&src->timer, sound_source_poll, src, 0);
+    sound_source_count(src);
+    timer_set_delay_u64(&src->timer, 0);
 
     sound_source_alloc_buffers(src);
     sound_source_do_init(src);
@@ -860,7 +892,9 @@ sound_source_add_unmerged(const int sample_rate, const int frames,
     sound_source_link(src);
     sound_source_identify(src);
 
-    timer_add(&src->timer, sound_source_poll, src, 1);
+    timer_add(&src->timer, sound_source_poll, src, 0);
+    sound_source_count(src);
+    timer_set_delay_u64(&src->timer, 0);
 
     return src;
 }
@@ -871,6 +905,8 @@ sound_source_add_stream(const uint8_t stream,
 {
     sound_source_t *peer = sound_source_class_first(stream + 1);
     sound_source_t *src  = NULL;
+
+    timer_sync();
 
     switch (stream) {
         case I_NORMAL:
@@ -901,6 +937,7 @@ sound_source_add_stream(const uint8_t stream,
             const double now  = sound_source_class_now(peer);
 
             src->pos  = (int) (((int64_t) peer->pos * src->buffer_size) / peer->buffer_size);
+            sound_source_count(src);
             timer_set_delay_u64(&src->timer, timer_get_remaining_u64(&peer->timer));
             src->tpos = peer->tpos + ((now > next) ? now : next) - ((double) (src->pos + 1) * sound_source_class_step(src));
         } else if ((peer != NULL) && (peer != src)) {
@@ -935,6 +972,8 @@ sound_source_get_phase(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
     double          phase;
+
+    timer_sync();
 
     if ((src == NULL) || !src->latch || !timer_is_enabled(&src->timer))
         return 0.0;

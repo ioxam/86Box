@@ -267,7 +267,10 @@ cpu_clock_control_check(void)
 static __inline void
 cpu_stpclk_idle(void)
 {
-    int64_t idle = (int64_t) (timer_target - (uint64_t) tsc) + 1;
+    int64_t idle;
+
+    timer_sync();
+    idle = (int64_t) (timer_target - (uint64_t) tsc) + 1;
 
     if (idle > cycles)
         idle = cycles;
@@ -1523,7 +1526,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             }
 
             if (cycdiff > 0) {
-                if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc))
+                if (TIMER_VAL_LESS_THAN_VAL(timer_target_call, (uint64_t) tsc))
                     timer_process();
             }
 
@@ -1556,6 +1559,9 @@ exec386_dynarec(int32_t cycs)
         exec386_dynarec_dbg(cycs);
     else
         exec386_dynarec_common(cycs, 0);
+
+    /* Outside of the recompiler every timer is up to date. */
+    timer_sync();
 }
 #endif
 

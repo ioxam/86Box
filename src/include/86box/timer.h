@@ -39,6 +39,13 @@ typedef struct pc_timer_t {
     double period; /* This is used for large period timers to count
                       the microseconds and split the period. */
 
+    /* A timer that counts (timer_count()). */
+    uint64_t step;  /* Its period, in 32:32 format. */
+    uint64_t due;   /* The timestamp of its next callback. */
+    uint64_t seq;   /* Every timer: the order of arming, which decides ties. */
+    int     *count; /* What it counts in; NULL: an ordinary timer. */
+    int      left;  /* Periods it only counts before it calls back. */
+
     void (*callback)(void *priv);
     void *priv;
 
@@ -54,10 +61,18 @@ extern "C" {
   when TSC matches or exceeds this.*/
 extern uint64_t timer_target;
 
+/*The same for the callbacks alone, without the periods a timer only counts: the
+  recompiler runs on until then, and timer_process() or timer_sync() counts them*/
+extern uint64_t timer_target_call;
+
 /*Enable timer, without updating timestamp*/
 extern void timer_enable(pc_timer_t *timer);
 /*Disable timer*/
 extern void timer_disable(pc_timer_t *timer);
+/*Let a timer add 1 to *count for each of the next left periods of step (32:32
+  format) and call back in the one after. It is still armed like any other. Read
+  the count after timer_sync() only*/
+extern void timer_count(pc_timer_t *timer, int *count, uint64_t step, int left);
 
 /*Process any pending timers*/
 extern void timer_process(void);
@@ -160,6 +175,15 @@ timer_get_remaining_us(pc_timer_t *timer)
 
 extern int       timer_cb_active;
 extern uint128_t timer_cb_ts;
+
+/*Count the periods that the recompiler has run past. In a callback all that
+  were due before it are already counted*/
+static __inline void
+timer_sync(void)
+{
+    if (!timer_cb_active && TIMER_VAL_LESS_THAN_VAL(timer_target, tsc) && !TIMER_VAL_LESS_THAN_VAL(timer_target_call, tsc))
+        timer_process();
+}
 
 /*The current time in 32:32 format: the due time of the timer whose callback
   is running, as the CPU may have run past it, else the TSC. For devices that

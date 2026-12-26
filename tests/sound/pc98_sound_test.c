@@ -38,6 +38,9 @@ int                sound_card_current[SOUND_CARD_MAX];
 int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
+/* The test runs the timers itself: timer_sync() has nothing to do. */
+uint64_t           timer_target, timer_target_call;
+int                timer_cb_active;
 joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
@@ -276,6 +279,10 @@ timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start)
     t->callback = cb;
     t->priv     = p;
     CHECK(!start);
+}
+void
+timer_process(void)
+{
 }
 void
 timer_disable(pc_timer_t *t)

@@ -2530,7 +2530,7 @@ build_link_routine(codeblock_t *block, int is_short)
     lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
     /*No timer due at the new TSC*/
-    lx_abs(block, 0, 1, 0x8b, REG_R9, &timer_target);
+    lx_abs(block, 0, 1, 0x8b, REG_R9, &timer_target_call);
     rx_rr(block, 0, 1, 0x29, REG_R10, REG_R9); /*SUB R9, R10*/
     rx_rr(block, 0, 1, 0x85, REG_R9, REG_R9);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);

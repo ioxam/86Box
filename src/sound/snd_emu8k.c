@@ -166,7 +166,11 @@ static void emu8k_run(emu8k_t *emu8k);
 static inline int
 emu8k_clock(const emu8k_t *emu8k)
 {
-    return (emu8k->clock != NULL) ? *emu8k->clock : wavetable_pos_global;
+    /* The copy's is read on the worker, where sound_clock_now() must not be used. */
+    if (emu8k->clock_own)
+        return *emu8k->clock;
+
+    return SOUND_CLOCK(emu8k->clock, wavetable_pos_global);
 }
 
 /* cubic and linear tables resolution. Note: higher than 10 does not improve the result. */
@@ -3216,10 +3220,11 @@ emu8k_use_worker(emu8k_t *emu8k)
     if (emu8k->state_dump != NULL)
         return;
 
-    wk               = (emu8k_worker_t *) calloc(1, sizeof(emu8k_worker_t));
-    wk->render       = *emu8k;
-    wk->render.clock = &wk->render_pos;
-    wk->render_pos   = emu8k->pos;
+    wk                   = (emu8k_worker_t *) calloc(1, sizeof(emu8k_worker_t));
+    wk->render           = *emu8k;
+    wk->render.clock     = &wk->render_pos;
+    wk->render.clock_own = 1;
+    wk->render_pos       = emu8k->pos;
 
     /* The copy has its own sample RAM; the ROM is only read. */
     if (emu8k->ram != NULL) {

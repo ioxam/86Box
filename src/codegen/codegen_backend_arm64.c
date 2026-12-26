@@ -1878,7 +1878,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
   of addresses after the routine's code: one instruction each, whatever the
   address, so the routine fits its allocator block either way.*/
 static const void *const link_globals[] = {
-    &cpu_events, &nmi_enable, &nmi_mask, &cpu_cur_status, &tsc, &timer_target, &get_phys_virt, &get_phys_phys,
+    &cpu_events, &nmi_enable, &nmi_mask, &cpu_cur_status, &tsc, &timer_target_call, &get_phys_virt, &get_phys_phys,
     &oldcs, &oldcpl, &cpu_fetch_device, &rammask, readlookup2, &ram
 };
 static int link_adrp;
@@ -1889,7 +1889,7 @@ static int link_adrp;
   starts with no register allocated, and a miss restores them from the
   frame. The short way uses the first LINK_SHORT_GLOBALS of them*/
 static const void *const link_hit_globals[] = {
-    &cpu_events, &tsc, &timer_target, &get_phys_virt, &get_phys_phys, &cpu_cur_status, &oldcs, &oldcpl,
+    &cpu_events, &tsc, &timer_target_call, &get_phys_virt, &get_phys_phys, &cpu_cur_status, &oldcs, &oldcpl,
     &cpu_fetch_device
 };
 #        define LINK_SHORT_GLOBALS 5
@@ -2232,7 +2232,7 @@ build_link_routine(codeblock_t *block, int is_short)
     host_arm64_CMPX_REG(block, REG_X11, REG_X8);
     miss[nr_miss++] = host_arm64_BLE_SHORT_(block);
     /*No timer due at the new TSC*/
-    base = link_base(block, REG_X6, &timer_target, &offset);
+    base = link_base(block, REG_X6, &timer_target_call, &offset);
     host_arm64_LDR_IMM_X(block, REG_X7, base, offset);
     host_arm64_SUBX_REG(block, REG_X7, REG_X7, REG_X11);
     host_arm64_CMPX_IMM(block, REG_X7, 0);

@@ -99,9 +99,19 @@ extern void            sound_source_speed_changed(void);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
 extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
 
+/* The position of a source's clock now: the timers that count it may be behind
+   (timer_sync()). For the emulation thread only. */
+static __inline int
+sound_clock_now(const int *clock)
+{
+    timer_sync();
+
+    return *clock;
+}
+
 /* The position of a card-owned source's clock, or fallback (a shared clock)
    for a card that has none. */
-#define SOUND_CLOCK(clk, fallback) (((clk) != NULL) ? *(clk) : (fallback))
+#define SOUND_CLOCK(clk, fallback) (((clk) != NULL) ? sound_clock_now(clk) : (fallback))
 extern void            sound_source_remove(void *src);
 extern int             sound_source_get_count(void);
 extern void            sound_source_set_label(void *src, const char *what);

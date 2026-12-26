@@ -32,6 +32,9 @@ static unsigned checks, failures;
 int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
+/* The test runs the timers itself: timer_sync() has nothing to do. */
+uint64_t           timer_target, timer_target_call;
+int                timer_cb_active;
 static int config_rom, config_pnp, config_group = 5, config_dma_channels = 1, config_pcm_irq;
 static int config_midi_irq = 1, missing_rom, config_fm_code;
 static const char *external_rom;
@@ -213,6 +216,10 @@ timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start)
     t->callback = cb;
     t->priv     = p;
     CHECK(!start);
+}
+void
+timer_process(void)
+{
 }
 void
 timer_disable(pc_timer_t *t)

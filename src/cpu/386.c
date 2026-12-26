@@ -234,11 +234,15 @@ cpu_bus_stall(int clocks)
 {
     if (clocks <= 0)
         return;
+    /* The timers are looked at when the instruction, or the recompiler's
+     * block, is over: until then timer_sync() must not go by the new TSC. */
+    timer_sync();
     cycles -= clocks;
     /* A memory grant advances device time immediately, including inside an
      * opcode. Interpreter retirement and dynarec accounting subtract this
      * interim TSC delta instead of charging it a second time. */
     tsc += (uint32_t) clocks;
+    timer_target_call = tsc;
 }
 
 static int32_t
