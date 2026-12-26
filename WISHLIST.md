@@ -21,18 +21,25 @@ When a point changes, update its status and add a line to the log at the end. Po
 
 ### Next speed points, in order
 
-From new profiles of upstream of 24 and 25 December 2026 on both hosts. The gains are upper limits from quick trial versions that were not checked for exactness; the finished change may give less. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
+From new profiles of upstream `2270f982b` of 26 December 2026 on both hosts (S31). The figures are the most a point could give if its whole cost went away, unless marked "measured"; a finished change gives less, often much less. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
 
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
-| S24 | The other periodic timers: memory refresh, screen lines, keyboard, the Voodoo 1/2 line timer on a Voodoo3 | most of the other half of the timer events; same method as S21 | +1 to +2.4% on top of S21 | 2-3% less processor time on top of S21, MP3 9% | small to medium / medium | researched 2026-12-26: three of the four timers are worth it, not the keyboard. It leans on S21, which is set aside: look again after S31 |
+| S32 | Voodoo render threads, second round | at normal speed each of the two threads still works harder than the emulation thread in Unreal, so they set the frame rate. 85-90% is the pixel code, 10-15% setting up triangles | Unreal 125-133% of the emulation thread, Quake III 71-74% | Unreal 166-168%, Quake III 91-92% | unknown / medium | open: both figures are without S17; measure again once it is merged |
+| S33 | Memory pages that once held code | after such a page is overwritten, writes to it keep taking the slow way. How much it costs varies from run to run | 7-Zip about 7% less processor time, measured (4 runs each way, 1325-1425 against 1349-1564 million cycles a guest second); nothing in Doom, Quake, Quake III, Unreal, Half-Life | not tried. The slow writes take 0.6% of 7-Zip, 0.9-4% of Half-Life, 2-2.5% of Doom | small / medium | open: quick trial only, not checked for exactness |
+| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | Doom up to +24% (19% of the time), Quake +2% | Doom up to +18% (15%), Quake +2% | medium / medium | open |
+| S35 | Writes to the screen memory of the Voodoo3 | the same for Windows programs that draw by themselves | Half-Life up to +13% at normal speed, video +5%, Quake III and Unreal +2 to +4% | Half-Life up to +5%, video +4%, Quake III and Unreal +2 to +3% | medium / medium | open: a related attempt made Half-Life slower on the M6 |
+| S36 | ARM64: the empty instruction left after most conditional jumps | it can simply be left out | +1 to +5% in small tests of single loops, not in a program | does not apply | small / low | open: the first trial in 86Box stopped at start, so there is no real figure yet |
+| S24 | The other periodic timers: memory refresh, screen lines, keyboard, the Voodoo 1/2 line timer on a Voodoo3 | most of the other half of the timer events; same method as S21 | +1 to +2.4% on top of S21 | 2-3% less processor time on top of S21, MP3 9% | small to medium / medium | researched 2026-12-26: three of the four timers are worth it, not the keyboard. It leans on S21, which is set aside: all timers and devices together now take 1.5-3.3% in games and Windows programs, 6-7% in video, 12-13% in MP3 |
+
+Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20%, less in MP3), but S28 and S29 showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
 ### Keeping the speed we have
 
 | | What | Why it is on the list | When | Status |
 |---|---|---|---|---|
 | S30 | Regression check: the same programs on current master and on a fixed reference, on both hosts | each change was compared with the master of its day, so small losses that add up, or a later merge by someone else, would go unseen | **only when necessary:** after a merge that touches the recompiler, memory access or the Voodoo card in a way our own tests did not cover; after `version/next` and master are merged (A16); or when a figure looks lower than before. Not after every merge, and not on a schedule. Short runs, 10 to 15 minutes a host | waiting for a reason. Reference: master `38bd9f438` (S18 included) |
-| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged; the estimates for S24 to S29 are the most likely to have changed | before starting S24 | next |
+| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged; the estimates for S24 to S29 are the most likely to have changed | before starting S24 | done 2026-12-26: 6 runs on the M6, 11 on the 9950X3D; the points above come from it |
 
 ## 2. Fixes and accuracy
 
@@ -161,3 +168,4 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, 15:30: S22 (#10458), S23 (#10459), S25 (#10460) and S27 (#10461) sent. S21, S26 and S28 set aside. Done points moved to section 7.
 - 2026-12-26, later: the next speed points we are not doing (S21, S26, S28, S29) moved to section 6.
 - 2026-12-26, evening: S22, S23, S25, S27 and the VM Manager fix (A17) merged. S17 tested on Voodoo 1, Voodoo 2 and SLI and sent (#10467). SLI pictures: cause found, no change. A11 can now be tested.
+- 2026-12-26, night: S31 done on both hosts; S32 to S36 added from it.
