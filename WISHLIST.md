@@ -4,15 +4,15 @@ What we could work on next, and why each point is here. Started 24 December 2026
 
 **How points got here:** the project's issues, discussions, pull requests, blog, documentation and forks were read on 24 December 2026, and the speed ideas come from our own profiles of eight programs on two hosts (Apple M6 and Ryzen 9 9950X3D).
 **How they are ordered:** by what they bring to users against the work and risk. Votes are few everywhere, so the order is a judgement.
-**Status words:** *open*, *in work*, *waiting* (for what), *done*, *set aside* (with the reason). "Read in the code" means nobody has reproduced it yet. Someone else having started is noted, not a reason to skip.
+**Status words:** *open*, *in work*, *waiting* (for what), *done*. "Read in the code" means nobody has reproduced it yet. Someone else having started is noted, not a reason to skip.
 
-When a point changes, update its status and add a line to the log at the end. Points that are done move to section 7. Don't delete points: set them aside with the reason.
+When a point changes, update its status and add a line to the log at the end. Points that are done move to section 6. Points we won't do are deleted; the reason goes into the log.
 
 ## 1. Speed (our profiles)
 
 ### Next speed points, in order
 
-Only points that can bring clearly more than a few percent in a real program are kept here (decided 2026-12-26). Smaller ones are in section 6.
+Only points that can bring clearly more than a few percent in a real program are kept here (decided 2026-12-26).
 
 From new profiles of upstream `2270f982b` of 26 December 2026 on both hosts (S31). The figures are the most a point could give if its whole cost went away, unless marked "measured"; a finished change gives less, often much less. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
 
@@ -23,22 +23,22 @@ From new profiles of upstream `2270f982b` of 26 December 2026 on both hosts (S31
 | S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | Doom up to +24% (19% of the time), Quake +2% | Doom up to +18% (15%), Quake +2% | medium / medium | open |
 | S35 | Writes to the screen memory of the Voodoo3 | the same for Windows programs that draw by themselves | Half-Life up to +13% at normal speed, video +5%, Quake III and Unreal +2 to +4% | Half-Life up to +5%, video +4%, Quake III and Unreal +2 to +3% | medium / medium | open: a related attempt made Half-Life slower on the M6 |
 
-Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20%, less in MP3), but S28 and S29 showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
+Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
 ### Keeping the speed we have
 
 | | What | Why it is on the list | When | Status |
 |---|---|---|---|---|
 | S30 | Regression check: the same programs on current master and on a fixed reference, on both hosts | each change was compared with the master of its day, so small losses that add up, or a later merge by someone else, would go unseen | **only when necessary:** after a merge that touches the recompiler, memory access or the Voodoo card in a way our own tests did not cover; after `version/next` and master are merged (A16); or when a figure looks lower than before. Not after every merge, and not on a schedule. Short runs, 10 to 15 minutes a host | waiting for a reason. Reference: master `38bd9f438` (S18 included) |
-| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged; the estimates for S24 to S29 are the most likely to have changed | before starting S24 | done 2026-12-26: 6 runs on the M6, 11 on the 9950X3D; the points above come from it |
+| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged | after larger merges | done 2026-12-26: 6 runs on the M6, 11 on the 9950X3D; the points above come from it |
 
 ## 2. Fixes and accuracy
 
-Only points we can finish without old hardware (decided 2026-12-26). The others are in section 6.
+Only points we can finish without old hardware (decided 2026-12-26).
 
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | all four reproduced; three fixed. SHLD/SHRD and DR7 were set aside 2026-12-24 for want of 386 and 486 guests; since 2026-12-25 we have DOS machines with both, so they can be tested. IRET, on all processors: not sent, kept local. The page fault: section 5 |
+| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code, then compared with results recorded on a real 386 | small | all four reproduced; three fixed. SHLD/SHRD and DR7 are not sent; since 2026-12-25 we have DOS machines with a 386 and a 486 to test them in. IRET, on all processors: not sent, kept local. The page fault: section 5 |
 | A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found by running 1.34 million cases recorded on a real 386 ([SingleStepTests](https://github.com/SingleStepTests/80386)); the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | open: the right results are in those recordings, and since 2026-12-25 we have a DOS machine with a 386 to test in |
 | A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | open: since 2026-12-26 we have guests with a Voodoo 1 and a Voodoo 2 to test in |
 | A16 | Check our speed work once `version/next` and master are merged | the two branches differ by more than 190 commits each, and [#10359](https://github.com/86Box/86Box/pull/10359) (per-CPU state, for `version/next`) moves the code S18 changes: `cpu.h`, `mem.c`, both recompiler backends. A wrong merge could cost speed or break the limit tests without anyone noticing; look first at the two status bits (CPU_STATUS_NOTWIDE0DS/SS) and the `_hi` lookup tables | small | waiting for that merge. Then: recompiler checks, timing tests, random programs on all CPU families, DOS machines, one speed run on both hosts. Read 2026-12-26 (not built or run): 33 of our 39 changes are in `version/next`, and #10359 keeps them all with one emulated CPU. Two things to check: S23 (#10459) will not compile after the merge until six names are changed, and on ARM64 with the softfloat FPU a compiled FNSTSW AX (#10285) reads the upper half of EAX from the wrong place |
@@ -53,7 +53,7 @@ All in section 5 for now.
 
 ## 5. Later
 
-In this order, after what is in work. Only points where it is clear what has to be done (decided 2026-12-26); the vague or blocked ones are in section 6.
+In this order, after what is in work. Only points where it is clear what has to be done (decided 2026-12-26).
 
 | | What to do | Why it is on the list | Size | Status |
 |---|---|---|---|---|
@@ -63,51 +63,7 @@ In this order, after what is in work. Only points where it is clear what has to 
 | A6 | Give the NaN from invalid x87 operations a negative sign on ARM64 | ARM gives a positive one, a real x87 a negative one; a guest can see it | small | waiting: our decision |
 | A4 (rest) | Remove the false page fault when an instruction ends exactly at the end of a page | on all processors; reproduced. Usually harmless, as the system maps the next page and goes on; needs a change in about ten places, the recompiler included | medium | open |
 
-## 6. Set aside
-
-| What | Why not now |
-|---|---|
-| Pentium III and SSE | the project says not before version 8.0; the Windows 98 games we looked at treat SSE as optional |
-| Compiling CMOV, string scans and rare x87 instructions | below 0.3% of the time in every Windows program we profiled |
-| Moving rarely used code away on x86-64 | built and measured: no gain |
-| Fewer checks in x86-64 block jumps | built and measured: fewer instructions, no gain; see S6 |
-| NVIDIA cards, save states, several CPUs, Sound Blaster Live! | large; declined, or in others' hands |
-| S2: timer insertion | tried and exact, but no measurable gain |
-| S7: a higher thread priority on macOS for the Voodoo, ViRGE and sound threads | tried on the M6, no change |
-| S8: self-modifying code and very large programs in the recompiler ([#8829](https://github.com/86Box/86Box/pull/8829), [#8917](https://github.com/86Box/86Box/pull/8917)) | measured on both hosts: rewritten code costs at most 0.35% in real programs, very large programs at most 1.2% that could be avoided |
-| S9: the four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)) | gain and cause unknown; needs the games |
-| S11: counters side by side in the S3, ViRGE, Matrox and Mach64 command queues | gain unknown; needs guests with those cards. We have one for the S3 ViRGE only |
-| A2: x87 compares when the invalid-operand error is unmasked ([discussion 8877](https://github.com/86Box/86Box/discussions/8877)) | the project wants proof from a real Pentium |
-| A3: CPU tests with results from real 386 and 286 chips | the 386 part is run; what it found is in A4 and A9 |
-| A5: measurements on real machines | needs the old machines set up |
-| A7: Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | needs guests with a Matrox card and its drivers; others are working on it |
-| A15: reads and writes across 4 GB, where the interpreter and compiled code don't always fault alike | only seen in random programs, and what a real CPU does is not known. Reproduced in all 59 CPU families |
-| U1: speed table in the [FAQ](https://86box.readthedocs.io/en/latest/usage/faq.html) | not wanted, decided 2026-12-26 |
-| U2: on-screen display with all drives and a disk swap hotkey ([discussion 1923](https://github.com/86Box/86Box/discussions/1923), [9275](https://github.com/86Box/86Box/discussions/9275)) | what it should look like is undecided upstream |
-| U4: a low-lag mouse option ([discussion 3779](https://github.com/86Box/86Box/discussions/3779)) | a wish without a defined solution |
-| U5: machine name and notes kept with the machine ([discussion 7202](https://github.com/86Box/86Box/discussions/7202)) | has to wait for the settings rewrite upstream |
-| U6: Mac networking without the manual setup ([discussion 8167](https://github.com/86Box/86Box/discussions/8167)) | no known way: it needs rights most users don't have; few votes |
-| U7: steady sound and game time on a slow host ([discussion 7247](https://github.com/86Box/86Box/discussions/7247)) | large, no defined solution, and it departs from exact timing |
-| D2: debugging with the recompiler on ([#8535](https://github.com/86Box/86Box/pull/8535)) | someone else's change; for us only testing it |
-| Two linked Voodoo 2 cards (SLI): odd and even lines from different frames | only with vsync off in the guest, where each card swaps by itself; 31% of the screen refreshes in Unreal at normal speed, mostly a narrow band. Users report the same on real cards. Decided 2026-12-26: no change. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
-
-### Speed points of December 2026
-
-M6 and 9950X3D: what quick trial versions promised; the status has what was measured.
-
-| | What | Why it was on the list | M6 | 9950X3D | Work / risk | Status |
-|---|---|---|---|---|---|---|
-| S21 | Sound cards: one timer event per 20 ms instead of one per sample | five sound sources cause about half of all timer events (some 220,000 a second), and each sends the recompiler back to the main loop | Cinebench +4%, 7-Zip +6%, Quake +4%, 3DMark2000 +3% | processor time: Cinebench -5%, 7-Zip -4%, video -3.5%, MP3 -8% | medium / medium | set aside 2026-12-26: written and exact, but on the 9950X3D only video (-3.1% processor time) and MP3 (-3.8%) gain, for about 300 lines in the timer code. Even an inexact version saved only 6% and 12% there. Kept as tag `archive/perf/sound-count-timer` |
-| S26 | Block jumps: forget the remembered state less often | 6-33% of Cinebench's jumps take the longer way because something they don't depend on changed | Cinebench +5% | Cinebench +1 to +3% | small / medium | set aside 2026-12-26: not enough benefit. A trial version gave Cinebench +7 to +10% on the 9950X3D (M6 not measured) and nothing in eight other programs. The gain comes from two busy blocks that share one lookup entry, which depends on luck; the change touches the checks of block links, and no test catches a mistake in its main part. Trial version and report are kept |
-| S28 | Block jumps after a memory access through C | 21% of the jumps in Doom and Half-Life make every check for this reason alone | nothing | Doom +7% | small / medium to high | set aside 2026-12-26: a version limited to RAM and the graphics cards gave DOS Doom about +4% on the 9950X3D (two runs) and nothing elsewhere; the general form could silently break with a new device |
-| S29 | Block jumps written straight into the code | the largest cost that is left: every exit still runs 16-20 shared instructions | unknown, macOS may make it too dear | perhaps 6-15%, a guess | large / high | set aside 2026-12-26: small tests show +1 to +3% at most on the M6 and mostly +1 to +3% on the 9950X3D (7-Zip up to +7%), too little for a large and risky change |
-| S33 | Memory pages that once held code | after such a page is overwritten, writes to it keep taking the slow way. How much it costs varies from run to run | 7-Zip about 7% less processor time, measured (4 runs each way, 1325-1425 against 1349-1564 million cycles a guest second); nothing in Doom, Quake, Quake III, Unreal, Half-Life | not tried. The slow writes take 0.6% of 7-Zip, 0.9-4% of Half-Life, 2-2.5% of Doom | small / medium | set aside 2026-12-26: too small. Only 7-Zip gains; a quick trial on the M6, not checked for exactness |
-| S36 | ARM64: the empty instruction left after most conditional jumps | it can simply be left out | +1 to +5% in small tests of single loops, not in a program | does not apply | small / low | set aside 2026-12-26: too small. The first trial in 86Box stopped at start, so there is no figure from a real program |
-| S24 | The other periodic timers: memory refresh, screen lines, keyboard, the Voodoo 1/2 line timer on a Voodoo3 | most of the other half of the timer events; same method as S21 | +1 to +2.4% on top of S21 | 2-3% less processor time on top of S21, MP3 9% | small to medium / medium | set aside 2026-12-26: too small, and it leans on S21, which is set aside. Three of the four timers would be worth it, not the keyboard. All timers and devices together now take 1.5-3.3% in games and Windows programs, 6-7% in video, 12-13% in MP3 |
-
-Tried for this list and dropped: longer blocks (guest timing changes, no sure gain on the M6), returning to the remembered block after a timer (S21 and S24 remove most of these returns), FDIV with chop rounding, a fast path for writes to the card's queue (Half-Life got slower on the M6), return prediction for CALL and RET, every check written into every exit (Cinebench 3-9% slower).
-
-## 7. Done
+## 6. Done
 
 Merged unless the row says otherwise. Plus = faster.
 
@@ -177,3 +133,4 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, late: S2, S7, S8, S9 and S11 moved from section 1 to section 6: small or unknown gain.
 - 2026-12-26, late: A2, A3, A5, A7 and A15 moved from section 2 to section 6: they need old hardware or guests we don't have, are run, or have no known effect. A4, A9 and A11 can now be tested in our guests.
 - 2026-12-26, late: section 5 cut to points with a clear task; U1, U2, U4, U5, U6, U7 and D2 moved to section 6.
+- 2026-12-26, late: the section "Set aside" removed. Its points, with what was measured and why they were dropped, are in the [version before that](https://github.com/ioxam/86Box/blob/53d5b8693/WISHLIST.md). Done is section 6 now.
