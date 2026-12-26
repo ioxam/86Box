@@ -34,17 +34,14 @@ Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20
 
 ## 2. Fixes and accuracy
 
+Only points we can finish without old hardware (decided 2026-12-26). The others are in section 6.
+
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| A2 | x87 compares when the invalid-operand error is unmasked | [discussion 8877](https://github.com/86Box/86Box/discussions/8877); in code we changed this month. The project wants proof from a Pentium of the time, and we have a Pentium MMX | small | set aside 2026-12-24: needs a measurement on a real Pentium |
-| A3 | CPU tests with results from real 386 and 286 chips ([SingleStepTests](https://github.com/SingleStepTests/80386)) | accuracy is the project's aim, and these need no old hardware | medium | run: 1.34 million 386 cases; the largest group is fixed (word SHLD/SHRD), the others are listed in A9; set aside 2026-12-24: the fix needs testing in a full 386 guest; the branch is kept |
-| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | all four reproduced; three fixed. SHLD/SHRD and DR7 set aside 2026-12-24: they need testing in 386 and 486 guests. IRET, on all processors: not sent, kept local. The page fault: section 5 |
-| A5 | Measurements on real machines: 486, Pentium MMX, Pentium II, Voodoo2 SLI, S3 ViRGE, AWE64 Gold | our checks only show that nothing changed, not that it was right. Needed for A2, useful for timing and x87 results | medium | set aside 2026-12-24: needs the old machines set up |
-| A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found with A3; the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | set aside 2026-12-24: needs a 386 guest |
-| A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | set aside 2026-12-24 for want of a guest with a Voodoo 1 or 2. Since 2026-12-26 we have both, so it can be tested |
-| A15 | Reads and writes across 4 GB | the interpreter faults on some of them (FLD, TEST), not on others (MOVQ), and compiled code on fewer still, so a program can take another path depending on what is compiled. Only seen in random programs | none | reproduced on upstream master 2026-12-25, in all 59 CPU families. What a real CPU does with each has to be looked up first | open |
+| A4 | Four CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486; a possible false page fault at the end of a page | read in the code; A3 would prove or refute them | small | all four reproduced; three fixed. SHLD/SHRD and DR7 were set aside 2026-12-24 for want of 386 and 486 guests; since 2026-12-25 we have DOS machines with both, so they can be tested. IRET, on all processors: not sent, kept local. The page fault: section 5 |
+| A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found by running 1.34 million cases recorded on a real 386 ([SingleStepTests](https://github.com/SingleStepTests/80386)); the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | open: the right results are in those recordings, and since 2026-12-25 we have a DOS machine with a 386 to test in |
+| A11 | Voodoo textures on ARM64 are not rounded as on x86-64 and in the interpreter | 4-19% of the textured pixels differ slightly; reproduced | small | open: since 2026-12-26 we have guests with a Voodoo 1 and a Voodoo 2 to test in |
 | A16 | Check our speed work once `version/next` and master are merged | the two branches differ by more than 190 commits each, and [#10359](https://github.com/86Box/86Box/pull/10359) (per-CPU state, for `version/next`) moves the code S18 changes: `cpu.h`, `mem.c`, both recompiler backends. A wrong merge could cost speed or break the limit tests without anyone noticing; look first at the two status bits (CPU_STATUS_NOTWIDE0DS/SS) and the `_hi` lookup tables | small | waiting for that merge. Then: recompiler checks, timing tests, random programs on all CPU families, DOS machines, one speed run on both hosts. Read 2026-12-26 (not built or run): 33 of our 39 changes are in `version/next`, and #10359 keeps them all with one emulated CPU. Two things to check: S23 (#10459) will not compile after the merge until six names are changed, and on ARM64 with the softfloat FPU a compiled FNSTSW AX (#10285) reads the upper half of EAX from the wrong place |
-| A7 | Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | the oldest pinned issue; several of its 8 reports date from 2024 and may be fixed. Others are working on it | small to retest | set aside 2026-12-24: needs guests with a Matrox card and its drivers |
 
 ## 3. For users
 
@@ -87,6 +84,11 @@ In this order, after what is in work (24 December 2026).
 | S8: self-modifying code and very large programs in the recompiler ([#8829](https://github.com/86Box/86Box/pull/8829), [#8917](https://github.com/86Box/86Box/pull/8917)) | measured on both hosts: rewritten code costs at most 0.35% in real programs, very large programs at most 1.2% that could be avoided |
 | S9: the four games still below full speed: Legend of Kyrandia II, Jewels of the Oracle, Adrenix, Fritz 5 ([discussion 5757](https://github.com/86Box/86Box/discussions/5757)) | gain and cause unknown; needs the games |
 | S11: counters side by side in the S3, ViRGE, Matrox and Mach64 command queues | gain unknown; needs guests with those cards. We have one for the S3 ViRGE only |
+| A2: x87 compares when the invalid-operand error is unmasked ([discussion 8877](https://github.com/86Box/86Box/discussions/8877)) | the project wants proof from a real Pentium |
+| A3: CPU tests with results from real 386 and 286 chips | the 386 part is run; what it found is in A4 and A9 |
+| A5: measurements on real machines | needs the old machines set up |
+| A7: Matrox bug list ([#4558](https://github.com/86Box/86Box/issues/4558)) | needs guests with a Matrox card and its drivers; others are working on it |
+| A15: reads and writes across 4 GB, where the interpreter and compiled code don't always fault alike | only seen in random programs, and what a real CPU does is not known. Reproduced in all 59 CPU families |
 | Two linked Voodoo 2 cards (SLI): odd and even lines from different frames | only with vsync off in the guest, where each card swaps by itself; 31% of the screen refreshes in Unreal at normal speed, mostly a narrow band. Users report the same on real cards. Decided 2026-12-26: no change. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
 
 ### Speed points of December 2026
@@ -173,3 +175,4 @@ Merged unless the row says otherwise. Plus = faster.
 - 2026-12-26, night: S32 measured again with S17 in; #10359 read for A16.
 - 2026-12-26, late: only larger speed points kept: S24, S33 and S36 set aside as too small. S32 in work, S37 (four render threads) added.
 - 2026-12-26, late: S2, S7, S8, S9 and S11 moved from section 1 to section 6: small or unknown gain.
+- 2026-12-26, late: A2, A3, A5, A7 and A15 moved from section 2 to section 6: they need old hardware or guests we don't have, are run, or have no known effect. A4, A9 and A11 can now be tested in our guests.
