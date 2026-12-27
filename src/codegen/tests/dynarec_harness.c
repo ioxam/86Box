@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,8 @@
 #include <86box/86box.h>
 #include <86box/mem.h>
 #include <86box/timer.h>
+#include <86box/pic.h>
+#include <86box/plat_unused.h>
 #include "cpu.h"
 #include "x86.h"
 #include "x86_flags.h"
@@ -22,6 +25,10 @@
 #include "x87.h"
 #include "codegen.h"
 #include "codegen_public.h"
+#include "codegen_backend.h"
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    include "codegen_link.h"
+#endif
 #include "dynarec_harness.h"
 
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -177,6 +184,7 @@ harness_init_machine(const char *cpu_family_name, uint32_t mem_mb)
     g_cpu_dynarec_opcodes    = x86_dynarec_opcodes;
     g_cpu_dynarec_opcodes_0f = x86_dynarec_opcodes_0f;
     mem_reset();
+    harness_overlay_init();
     mem_a20_key = 2;
     mem_a20_recalc();
 
@@ -201,6 +209,7 @@ int harness_keep_code_cache = 0;
 void
 harness_reset_state(void)
 {
+    harness_overlay_set(0);
     memset(ram, 0, (size_t) mem_size * 1024u);
     if (harness_keep_code_cache) {
         softresetx86();
@@ -239,6 +248,9 @@ harness_reset_state(void)
     }
     tsc                  = 0;
     timer_target         = 0x4000000000000000ULL;
+    harness_timer_period = 0;
+    pic.int_pending      = 0;
+    cpu_events.irq       = 0;
     harness_done         = 0;
     harness_exit_code    = 0;
     harness_io_sink      = 0;
@@ -474,6 +486,46 @@ harness_setup_v86(uint32_t gdt_base, uint32_t idt_base, uint32_t tss_base,
         codegen_reset();
 }
 
+int               harness_remap_thread = 0;
+uint32_t          harness_link_epoch   = 0;
+static atomic_int remap_run;    /* the guest runs compiled code */
+static atomic_int remap_inside; /* a rebuild is under way */
+
+static void *
+remap_thread_main(UNUSED(void *priv))
+{
+    is_cpu_thread = 0;
+    while (1) {
+        atomic_store(&remap_inside, 1);
+        if (atomic_load(&remap_run))
+#if defined(CODEGEN_BACKEND_HAS_LINK_SHORT)
+            codegen_link_epoch_move();
+#else
+            ;
+#endif
+        atomic_store(&remap_inside, 0);
+    }
+    return NULL;
+}
+
+static void
+remap_thread_set(int run)
+{
+    static int started = 0;
+
+    if (!harness_remap_thread)
+        return;
+    if (!started) {
+        pthread_t t;
+
+        started = 1;
+        pthread_create(&t, NULL, remap_thread_main, NULL);
+    }
+    atomic_store(&remap_run, run);
+    while (!run && atomic_load(&remap_inside))
+        ;
+}
+
 uint64_t
 harness_run(int use_dynarec, uint64_t max_cycles)
 {
@@ -488,19 +540,29 @@ harness_run(int use_dynarec, uint64_t max_cycles)
     harness_done          = 0;
     harness_cycles_left   = 0;
     cpu_halted            = 0;
-    timer_target          = 0x4000000000000000ULL;
+    timer_target          = harness_timer_period ? (tsc + harness_timer_period) : 0x4000000000000000ULL;
+    harness_timer_hash    = 0;
 
     harness_jit_writable(0);
+#if defined(CODEGEN_BACKEND_HAS_LINK_SHORT)
+    if (use_dynarec && harness_link_epoch) {
+        codegen_link_reset();
+        cpu_state.link_epoch = harness_link_epoch;
+    }
+#endif
+    remap_thread_set(use_dynarec);
     while (!harness_done && !cpu_halted && (tsc - start_tsc) < max_cycles) {
         exec386_dynarec(slice);
     }
+    remap_thread_set(0);
     harness_jit_writable(1);
 
     flags_rebuild();
-    uint64_t elapsed = tsc - start_tsc;
-    if (harness_done && harness_cycles_left > 0 && elapsed > (uint64_t) harness_cycles_left)
-        elapsed -= (uint64_t) harness_cycles_left;
-    return elapsed;
+    /* To the exit's OUT where there is one: what the slices run after it
+       (the HLT) depends on where it fell in one */
+    if (harness_done)
+        return harness_exit_tsc - start_tsc;
+    return tsc - start_tsc;
 }
 
 void

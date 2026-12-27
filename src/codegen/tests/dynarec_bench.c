@@ -18,6 +18,10 @@ usage(const char *prog)
             "  --validate           Run CPU correctness suite (dynarec vs interpreter)\n"
             "  --passes <n>         Validation passes per case (default 3; code\n"
             "                       run once per pass only runs recompiled from pass 3 on)\n"
+            "  --timing             Print per-pass TSC of the timing cases on several CPUs (compare two builds)\n"
+            "  --tcpu <name>        Only this CPU family for --timing\n"
+            "  --tcase <substr>     Only cases whose name contains this for --timing (the slow\n"
+            "                       code_memory ones run only this way)\n"
             "  --softfloat          Validate with the softfloat x87 (fpu_softfloat = 1)\n"
             "  --fpu-env            cpu_dyn_accurate_fpu_env = 1: the recompiler records the x87\n"
             "                       pointers, which are then compared too\n"
@@ -31,6 +35,8 @@ usage(const char *prog)
             "  --x87-stats          List the x87 instructions compiled and left to their handler\n"
             "  --expect-compiled <l> Softfloat: these x87 forms must have been compiled, e.g.\n"
             "                       d9c0-d9c7,ddd0-dddf,dd/0 (memory forms by reg field)\n"
+            "  --remap-thread       Move the link epoch from a second thread while compiled code runs\n"
+            "  --link-epoch <n>     Start the link epoch of every compiled pass at n\n"
             "  --list               List deterministic benchmark workloads\n"
             "  --workload <name>    Run a single workload\n"
             "  --all                Run all benchmark workloads\n"
@@ -43,6 +49,9 @@ int
 main(int argc, char **argv)
 {
     int         do_validate    = 0;
+    int         do_timing      = 0;
+    const char *tcpu           = NULL;
+    const char *tcase          = NULL;
     int         do_list        = 0;
     int         do_all         = 0;
     int         profile_csv    = 0;
@@ -55,6 +64,16 @@ main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--validate") == 0) {
             do_validate = 1;
+        } else if (strcmp(argv[i], "--timing") == 0) {
+            do_timing = 1;
+        } else if (strcmp(argv[i], "--remap-thread") == 0) {
+            harness_remap_thread = 1;
+        } else if (strcmp(argv[i], "--link-epoch") == 0 && i + 1 < argc) {
+            harness_link_epoch = strtoul(argv[++i], NULL, 0);
+        } else if (strcmp(argv[i], "--tcpu") == 0 && i + 1 < argc) {
+            tcpu = argv[++i];
+        } else if (strcmp(argv[i], "--tcase") == 0 && i + 1 < argc) {
+            tcase = argv[++i];
         } else if (strcmp(argv[i], "--list") == 0) {
             do_list = 1;
         } else if (strcmp(argv[i], "--all") == 0) {
@@ -95,6 +114,8 @@ main(int argc, char **argv)
         }
     }
 
+    if (do_timing)
+        return dynarec_run_timing_suite(tcpu, tcase);
     if (!do_validate && !do_list && !do_all && !workload_name) {
         usage(argv[0]);
         return 1;

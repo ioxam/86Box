@@ -8,7 +8,22 @@
 extern volatile int      harness_done;
 extern volatile uint8_t  harness_exit_code;
 extern volatile uint32_t harness_io_sink;
+extern volatile uint64_t harness_exit_tsc;
+/* Periodic timer in harness_stubs.c's timer_process(): 0 = none */
+extern uint64_t harness_timer_period;
+extern uint64_t harness_timer_hash;
 extern volatile int32_t  harness_cycles_left;
+/* A second thread that moves the link epoch while compiled code runs, as a
+   video card's FIFO thread does when it rebuilds its mappings. The rebuild
+   itself is left out: its flush of the write lookup can run between
+   writememll()'s test of page_lookup and its use, and crash. */
+extern int harness_remap_thread;
+/* harness_stubs.c */
+extern void harness_overlay_init(void);
+extern void harness_overlay_set(int on);
+/* What the link epoch starts every compiled pass at, to see it wrap; 0 = as
+   it is */
+extern uint32_t harness_link_epoch;
 
 /* Snapshot of guest architectural state for interpreter vs dynarec comparison */
 typedef struct guest_state_snapshot_t {
@@ -178,6 +193,10 @@ double   harness_wall_seconds(void);
 
 /* Validation and workload entry points */
 int dynarec_run_validation_suite(void);
+/* Timing comparison: the TSC each pass of each timing case (and of the
+   validation cases) ends at, interpreter and recompiler, on a list of CPUs;
+   cpu_filter NULL for all. Its output is compared between two builds. */
+int dynarec_run_timing_suite(const char *cpu_filter, const char *case_filter);
 void dynarec_list_workloads(void);
 int dynarec_run_workload_by_name(const char *name, double iter_scale, int print_profile_csv);
 int dynarec_run_all_workloads(double iter_scale, int print_profile_csv);

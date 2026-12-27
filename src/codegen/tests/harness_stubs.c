@@ -29,6 +29,11 @@
 #include <86box/i8018x.h>
 #include <86box/ini.h>
 #include "cpu.h"
+#include "codegen.h"
+#include "codegen_backend.h"
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    include "codegen_link.h"
+#endif
 #include "x86_interrupt.h"
 #include "../lapic_policy.h"
 
@@ -36,6 +41,7 @@
 volatile int      harness_done        = 0;
 volatile uint8_t  harness_exit_code   = 0;
 volatile uint32_t harness_io_sink     = 0;
+volatile uint64_t harness_exit_tsc    = 0;
 volatile int32_t  harness_cycles_left = 0;
 
 /* Core emulator globals referenced by cpu / mem / codegen */
@@ -226,13 +232,46 @@ void timer_enable(pc_timer_t *timer) { if (timer) timer->flags |= TIMER_ENABLED;
 void timer_disable(pc_timer_t *timer) { if (timer) timer->flags &= ~TIMER_ENABLED; }
 void timer_stop(pc_timer_t *timer) { if (timer) timer->flags &= ~TIMER_ENABLED; }
 void timer_on_auto(UNUSED(pc_timer_t *timer), UNUSED(double period)) {}
-void timer_process(void) { timer_target = 0x4000000000000000ULL; }
-void timer_set_new_tsc(UNUSED(uint64_t new_tsc)) {}
+/* With harness_timer_period set (by a case's setup; harness_reset_state()
+   clears it), a periodic timer that raises an interrupt, vector 0x20, on
+   every run. harness_timer_hash folds in the TSC of each run, so a run at
+   another TSC shows. */
+uint64_t harness_timer_period = 0;
+uint64_t harness_timer_hash   = 0;
+
+void
+timer_process(void)
+{
+    if (!harness_timer_period) {
+        timer_target = 0x4000000000000000ULL;
+        return;
+    }
+    while (TIMER_VAL_LESS_THAN_VAL(timer_target, tsc)) {
+        harness_timer_hash = (harness_timer_hash ^ tsc) * 1099511628211ull;
+        timer_target += harness_timer_period;
+        pic.int_pending = 1;
+        __atomic_store_n(&cpu_events.irq, 1, __ATOMIC_RELEASE);
+    }
+}
+void
+timer_set_new_tsc(uint64_t new_tsc)
+{
+    if (cpu_use_dynarec) {
+        update_tsc();
+        update_tsc_write(new_tsc);
+    }
+    timer_target = new_tsc + (timer_target - tsc);
+    tsc          = new_tsc;
+}
 
 /* I/O stubs with port 0xF0 exit hook */
 uint8_t
-inb(UNUSED(uint16_t port))
+inb(uint16_t port)
 {
+    /* A PIT counter read brings the TSC up to date first, as pit_fast.c
+       does */
+    if ((port == 0x40) && cpu_use_dynarec)
+        update_tsc();
     return 0xff;
 }
 
@@ -248,16 +287,119 @@ inl(UNUSED(uint16_t port))
     return 0xffffffffu;
 }
 
+/* A device mapping over the page at 400000h that reads as the page after it
+   and has nothing to run code from, for the link cases */
+static mem_mapping_t overlay_mapping;
+
+static uint8_t
+overlay_readb(uint32_t addr, UNUSED(void *priv))
+{
+    return ram[addr + 0x1000];
+}
+
+static uint16_t
+overlay_readw(uint32_t addr, UNUSED(void *priv))
+{
+    return *(uint16_t *) &ram[addr + 0x1000];
+}
+
+static uint32_t
+overlay_readl(uint32_t addr, UNUSED(void *priv))
+{
+    return *(uint32_t *) &ram[addr + 0x1000];
+}
+
+/* A device register at 600000h whose read brings the TSC up to date */
+static mem_mapping_t register_mapping;
+
+static uint32_t
+register_readl(UNUSED(uint32_t addr), UNUSED(void *priv))
+{
+    if (cpu_use_dynarec)
+        update_tsc();
+    return 0x12345678;
+}
+
+void
+harness_overlay_init(void)
+{
+    memset(&register_mapping, 0, sizeof(register_mapping));
+    mem_mapping_add(&register_mapping, 0x600000, 0x1000, NULL, NULL, register_readl,
+                    NULL, NULL, NULL, NULL, MEM_MAPPING_INTERNAL, NULL);
+    memset(&overlay_mapping, 0, sizeof(overlay_mapping));
+    mem_mapping_add(&overlay_mapping, 0x400000, 0x1000, overlay_readb, overlay_readw, overlay_readl,
+                    NULL, NULL, NULL, &ram[0x401000], MEM_MAPPING_INTERNAL | MEM_MAPPING_NO_CODEGEN, NULL);
+    mem_mapping_disable(&overlay_mapping);
+}
+
+void
+harness_overlay_set(int on)
+{
+    if (on)
+        mem_mapping_enable(&overlay_mapping);
+    else
+        mem_mapping_disable(&overlay_mapping);
+}
+
+static void *
+overlay_thread(void *priv)
+{
+    is_cpu_thread = 0;
+    harness_overlay_set((int) (intptr_t) priv);
+    return NULL;
+}
+
+static void *
+irq_thread(UNUSED(void *priv))
+{
+    is_cpu_thread   = 0;
+    pic.int_pending = 1;
+    __atomic_store_n(&cpu_events.irq, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
 void
 outb(uint16_t port, uint8_t val)
 {
     if (port == 0xF0) {
+        /* The time of the OUT: the C loop's last tsc sync, and the cycles
+           run since (the link routine moves both on as it links) */
+        harness_exit_tsc    = cpu_state.tsc_end - (int64_t) cycles;
         harness_exit_code   = val;
         harness_cycles_left = cycles;
         harness_done        = 1;
         cycles              = 0;
     } else if (port == 0xF1) {
         harness_io_sink = val;
+    } else if (port == 0xE2) {
+        mem_a20_key = val ? 2 : 0;
+        mem_a20_recalc();
+    } else if (port == 0xE3) {
+        harness_overlay_set(val);
+    } else if (port == 0xE4) {
+        mem_writeb_phys(0x400002, val);
+    } else if (port == 0xE8) {
+        mem_writeb_phys(0x400001, val);
+    } else if (port == 0xE5) {
+        ram[0x400002] = val;
+        mem_invalidate_range(0x400000, 0x400fff);
+    } else if (port == 0xE9) {
+        mem_set_page_byte_masks(&pages[0x400], val ? 0x401 : 0x400);
+    } else if (port == 0xE6) {
+        pthread_t t;
+
+        pthread_create(&t, NULL, overlay_thread, (void *) (intptr_t) val);
+        pthread_join(t, NULL);
+    } else if (port == 0xEA) {
+        pthread_t t;
+
+        pthread_create(&t, NULL, irq_thread, NULL);
+        pthread_detach(t);
+    } else if (port == 0xE7) {
+#if defined(CODEGEN_BACKEND_HAS_LINK_SHORT)
+        cpu_state.link_epoch = 0xffffffff;
+        codegen_link_epoch_move();
+#endif
     }
 }
 
@@ -288,7 +430,14 @@ void io_handler(UNUSED(uint8_t set), UNUSED(uint16_t base), UNUSED(uint16_t size
 int     cascade;
 int     i8018x_pcb_cascade; /*pic_any_pending() is inline in pic.h*/
 
-int picinterrupt(void) { return -1; }
+int
+picinterrupt(void)
+{
+    if (!pic.int_pending)
+        return -1;
+    pic.int_pending = 0;
+    return 0x20;
+}
 uint8_t pic_irq_ack(void) { return 0xff; }
 uint8_t pic_irq_ack_instance(UNUSED(pic_t *dev)) { return 0xff; }
 /* IRQ 13 (FERR# with CR0.NE clear, x87_ferr_assert) counted into the guest

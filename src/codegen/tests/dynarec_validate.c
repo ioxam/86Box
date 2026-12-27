@@ -1650,3 +1650,265 @@ dynarec_run_validation_suite(void)
     printf("Validation summary: %zu/%zu passed\n", n - (size_t) failures, n);
     return failures ? 1 : 0;
 }
+
+/* --------------------------------------------------------------------------
+ * Timing comparison (--timing)
+ *
+ * Not a pass/fail check of its own: it prints, for every timing case
+ * (timing/t*.s, flat 32-bit code at 0x100000) and for the validation cases,
+ * on each CPU of the list, the TSC each pass ended at under the interpreter
+ * and under the recompiler, and a hash of the guest state after the last
+ * pass. Two builds whose guest timing is the same print the same lines; the
+ * output of one is diffed against the other's.
+ * -------------------------------------------------------------------------- */
+typedef struct timing_case_t {
+    const char          *name;
+    const unsigned char *code;
+    size_t               len;
+} timing_case_t;
+
+#define TCASE(n, a, s) { #n, a, s },
+static const timing_case_t g_timing_cases[] = { TIMING_CASES };
+#undef TCASE
+
+static const timing_case_t *cur_tcase;
+
+static void
+setup_timing_case(void)
+{
+    const int paging = !!strstr(cur_tcase->name, "invlpg") || !!strstr(cur_tcase->name, "mem_pages");
+
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, paging, 0, 0);
+    memcpy(harness_ram_ptr(0x00100000u), cur_tcase->code, cur_tcase->len);
+    /* The irq cases set up their own IDT for vector 0x20 */
+    if (strstr(cur_tcase->name, "irq"))
+        harness_timer_period = 1500;
+}
+
+#define TC_486 1 /* INVLPG, BSWAP, CMPXCHG, XADD */
+#define TC_FPU 2
+#define TC_MMX 4
+#define TC_TSC 8
+
+typedef struct timing_cpu_t {
+    const char *family;
+    int         has;
+} timing_cpu_t;
+
+static const timing_cpu_t g_timing_cpus[] = {
+    { "i386dx",             0 },
+    { "i486dx2",            TC_486 | TC_FPU },
+    { "pentium_p54c",       TC_486 | TC_FPU | TC_TSC },
+    { "pentium_p55c",       TC_486 | TC_FPU | TC_TSC | TC_MMX },
+    { "k5_5k86",            TC_486 | TC_FPU | TC_TSC },
+    { "k6_2",               TC_486 | TC_FPU | TC_TSC | TC_MMX },
+    { "winchip2",           TC_486 | TC_FPU | TC_TSC | TC_MMX },
+    { "cx6x86mx",           TC_486 | TC_FPU | TC_TSC | TC_MMX },
+    { "pentiumpro",         TC_486 | TC_FPU | TC_TSC },
+    { "pentium2_deschutes", TC_486 | TC_FPU | TC_TSC | TC_MMX },
+};
+
+static int
+timing_case_needs(const char *n)
+{
+    int need = 0;
+
+    if (strstr(n, "invlpg") || strstr(n, "muldiv") || strstr(n, "flags_misc"))
+        need |= TC_486;
+    if (strstr(n, "fld80") || strstr(n, "x87"))
+        need |= TC_FPU;
+    if (strstr(n, "mmx"))
+        need |= TC_MMX;
+    if (strstr(n, "rdtsc"))
+        need |= TC_TSC;
+    return need;
+}
+
+static uint64_t
+timing_hash(void)
+{
+    guest_state_snapshot_t s;
+    uint64_t               h = 1469598103934665603ull;
+    const uint8_t         *p;
+
+    harness_capture_state(&s);
+#define HMIX(v) h = (h ^ (uint64_t) (v)) * 1099511628211ull
+    for (int i = 0; i < 8; i++) {
+        uint64_t st;
+        memcpy(&st, &s.st[i], 8);
+        HMIX(s.regs[i]);
+        HMIX(st);
+        HMIX(s.tag[i]);
+        HMIX(s.mm[i]);
+    }
+    HMIX(s.eip);
+    HMIX(s.eflags);
+    HMIX(s.npxc);
+    HMIX(s.npxs);
+    HMIX(s.exit_code);
+    HMIX(s.halted);
+    if (harness_softfloat) {
+        HMIX(s.sf_cwd);
+        HMIX(s.sf_swd);
+        HMIX(s.sf_tag);
+        HMIX(s.sf_tos);
+        for (int i = 0; i < 8; i++) {
+            HMIX(s.sf_signif[i]);
+            HMIX(s.sf_signexp[i]);
+        }
+    }
+    p = harness_ram_ptr(0);
+    for (uint32_t a = 0x00100000u; a < 0x00440000u; a += 8) {
+        uint64_t v;
+        memcpy(&v, p + a, 8);
+        HMIX(v);
+    }
+#undef HMIX
+    return h;
+}
+
+static void
+timing_passes(void (*setup)(void), int use_dynarec, uint64_t max_cycles, uint64_t *tscs, uint64_t *hash, uint64_t *timer_hash)
+{
+    const size_t ram_bytes = (size_t) mem_size * 1024u;
+
+    if (!pass_end_ram)
+        pass_end_ram = malloc(ram_bytes);
+
+    for (int pass = 0; pass < harness_dyn_passes; pass++) {
+        /* The TSC goes on from pass to pass, as it does in a machine: the
+           recompiler times its heuristics (the SMC cooldown) by it */
+        const uint64_t tsc_was = tsc;
+
+        harness_pass            = pass;
+        harness_keep_code_cache = (pass > 0);
+        harness_reset_state();
+        setup();
+        harness_keep_code_cache = 0;
+        if (pass > 0) {
+            const uint8_t *now = harness_ram_ptr(0);
+            for (size_t pg = 0; pg < ram_bytes; pg += 0x1000) {
+                if (memcmp(now + pg, pass_end_ram + pg, 0x1000))
+                    mem_invalidate_range((uint32_t) pg, (uint32_t) pg + 0xfff);
+            }
+            tsc = tsc_was;
+        }
+        tscs[pass] = harness_run(use_dynarec, max_cycles);
+        if (pass + 1 < harness_dyn_passes)
+            memcpy(pass_end_ram, harness_ram_ptr(0), ram_bytes);
+    }
+    *hash       = timing_hash();
+    *timer_hash = harness_timer_hash;
+}
+
+static void
+timing_print(const char *name, const char *family, void (*setup)(void), uint64_t max_cycles)
+{
+    uint64_t ti[16], td[16], hi, hd, thi, thd;
+
+    harness_init_machine(family, 16);
+    timing_passes(setup, 0, max_cycles, ti, &hi, &thi);
+    harness_init_machine(family, 16);
+    timing_passes(setup, 1, max_cycles, td, &hd, &thd);
+
+    printf("%-22s %-18s I:", name, family);
+    for (int p = 0; p < harness_dyn_passes; p++)
+        printf(" %llu", (unsigned long long) ti[p]);
+    printf(" D:");
+    for (int p = 0; p < harness_dyn_passes; p++)
+        printf(" %llu", (unsigned long long) td[p]);
+    printf(" h:%016llx %016llx%s", (unsigned long long) hi, (unsigned long long) hd, (hi != hd) ? " STATE-DIFF" : "");
+    /* The TSCs of the last pass's timer runs, where the case has a timer */
+    if (thi || thd)
+        printf(" t:%016llx %016llx", (unsigned long long) thi, (unsigned long long) thd);
+    printf("\n");
+    fflush(stdout);
+}
+
+/* The validation cases, base and softfloat ones: the i-th, NULL past the
+   last; *skip when it does not run in this FPU mode */
+static const validate_case_t *
+timing_validate_case(size_t i, int *skip)
+{
+    const size_t           n_base = sizeof(g_validate_cases) / sizeof(g_validate_cases[0]);
+    const int              mode   = harness_softfloat ? VALIDATE_MODE_SF : VALIDATE_MODE_LEGACY;
+    const validate_case_t *tc;
+
+    if (i >= n_base + g_validate_cases_sf_count)
+        return NULL;
+    tc    = (i < n_base) ? &g_validate_cases[i] : &g_validate_cases_sf[i - n_base];
+    *skip = tc->modes && !(tc->modes & mode);
+    return tc;
+}
+
+/* Cases that only make sense on their own CPU: 3DNow!, and FERR#, which
+   each CPU family signals at its own point */
+static int
+timing_own_cpu_only(const validate_case_t *tc)
+{
+    return strstr(tc->name, "3dnow") || strstr(tc->name, "ferr");
+}
+
+int
+dynarec_run_timing_suite(const char *cpu_filter, const char *case_filter)
+{
+    const size_t           nc = sizeof(g_timing_cpus) / sizeof(g_timing_cpus[0]);
+    const int              fpu_env = cpu_dyn_accurate_fpu_env;
+    const validate_case_t *tc;
+    int                    skip;
+
+    if (harness_dyn_passes > 16)
+        harness_dyn_passes = 16;
+    for (size_t c = 0; c < nc; c++) {
+        const timing_cpu_t *cpu = &g_timing_cpus[c];
+
+        if (cpu_filter && strcmp(cpu_filter, cpu->family))
+            continue;
+        for (size_t i = 0; i < sizeof(g_timing_cases) / sizeof(g_timing_cases[0]); i++) {
+            const int need = timing_case_needs(g_timing_cases[i].name);
+
+            if ((need & cpu->has) != need)
+                continue;
+            if (case_filter && !strstr(g_timing_cases[i].name, case_filter))
+                continue;
+            /* The full code memory cases take minutes: only when asked for */
+            if (strstr(g_timing_cases[i].name, "code_memory") && !(case_filter && strstr(case_filter, "code_memory")))
+                continue;
+            cur_tcase = &g_timing_cases[i];
+            /* A "fpuenv" case needs the FPU's pointers recorded, whatever
+               --fpu-env says */
+            cpu_dyn_accurate_fpu_env = fpu_env || !!strstr(g_timing_cases[i].name, "fpuenv");
+            timing_print(g_timing_cases[i].name, cpu->family, setup_timing_case,
+                         strstr(g_timing_cases[i].name, "code_memory") ? 1500000000 : 20000000);
+            cpu_dyn_accurate_fpu_env = fpu_env;
+        }
+        /* The validation cases on this CPU where it has what they need (the
+           MMX ones on CPUs with MMX); the own-CPU-only ones on their CPU */
+        for (size_t i = 0; (tc = timing_validate_case(i, &skip)); i++) {
+            if (skip || (case_filter && !strstr(tc->name, case_filter)))
+                continue;
+            if (timing_own_cpu_only(tc) && strcmp(cpu->family, tc->cpu_family))
+                continue;
+            if ((strstr(tc->name, "x87") && !(cpu->has & TC_FPU)) || (tc->check_mmx && !(cpu->has & TC_MMX))
+                || (!(cpu->has & TC_486) && strcmp(tc->name, "real_alu_flags")))
+                continue;
+            timing_print(tc->name, cpu->family, tc->setup, tc->max_cycles);
+        }
+    }
+    /* Own-CPU-only cases whose CPU is not in the list (the 486 FERR# one) */
+    for (size_t i = 0; (tc = timing_validate_case(i, &skip)); i++) {
+        size_t c;
+
+        if (skip || !timing_own_cpu_only(tc))
+            continue;
+        if ((cpu_filter && strcmp(cpu_filter, tc->cpu_family)) || (case_filter && !strstr(tc->name, case_filter)))
+            continue;
+        for (c = 0; c < nc; c++) {
+            if (!strcmp(g_timing_cpus[c].family, tc->cpu_family))
+                break;
+        }
+        if (c == nc)
+            timing_print(tc->name, tc->cpu_family, tc->setup, tc->max_cycles);
+    }
+    return 0;
+}
