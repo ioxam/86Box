@@ -132,6 +132,8 @@ uint64_t harness_mem_r64(uint32_t phys);
 uint8_t *harness_ram_ptr(uint32_t phys);
 
 /* Machine lifecycle */
+extern int harness_keep_code_cache;
+extern int harness_dyn_passes;
 void harness_init_machine(const char *cpu_family_name, uint32_t mem_mb);
 void harness_reset_state(void);
 

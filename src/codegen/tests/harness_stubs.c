@@ -161,7 +161,13 @@ plat_mmap(size_t size, uint8_t executable, uint8_t *large)
     if (large)
         *large = 0;
     int prot = PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0);
-    void *p  = mmap(NULL, size, prot, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(__APPLE__) && defined(MAP_JIT)
+    /* Apple Silicon refuses RWX pages without MAP_JIT (as the SDL/Qt plat_mmap do) */
+    if (executable)
+        flags |= MAP_JIT;
+#endif
+    void *p  = mmap(NULL, size, prot, flags, -1, 0);
     if (p == MAP_FAILED)
         return NULL;
     return p;

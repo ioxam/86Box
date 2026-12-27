@@ -23,6 +23,25 @@
 #include "codegen_public.h"
 #include "dynarec_harness.h"
 
+#if defined(__APPLE__) && defined(__aarch64__)
+#    include <pthread.h>
+/* MAP_JIT pages are either writable or executable per thread: keep them
+   writable outside harness_run() (codegen_init/codegen_reset write to them)
+   and executable while guest code runs, as 86box.c and 386_dynarec.c do. */
+static void
+harness_jit_writable(int writable)
+{
+    if (__builtin_available(macOS 11.0, *))
+        pthread_jit_write_protect_np(!writable);
+}
+#else
+static void
+harness_jit_writable(int writable)
+{
+    (void) writable;
+}
+#endif
+
 extern const cpu_family_t cpu_families[];
 extern int                cpu_use_dynarec;
 extern int                cpu;
@@ -127,6 +146,8 @@ harness_init_machine(const char *cpu_family_name, uint32_t mem_mb)
         exit(1);
     }
 
+    harness_jit_writable(1);
+
     if (!g_mem_inited) {
         mem_init();
         g_mem_inited = 1;
@@ -155,12 +176,23 @@ harness_init_machine(const char *cpu_family_name, uint32_t mem_mb)
     timer_target = 0x4000000000000000ULL;
 }
 
+/* Set by the validation suite for its repeat passes: the code cache is kept
+   (no codegen_reset, a soft reset in place of the hard one) so a block run
+   once per pass is marked on pass 1, recompiled on pass 2 and run as
+   recompiled code from pass 3 on. */
+int harness_keep_code_cache = 0;
+
 void
 harness_reset_state(void)
 {
     memset(ram, 0, (size_t) mem_size * 1024u);
-    codegen_reset();
-    resetx86();
+    if (harness_keep_code_cache) {
+        softresetx86();
+        x86_was_reset = 0;
+    } else {
+        codegen_reset();
+        resetx86();
+    }
     mem_a20_key = 2;
     mem_a20_recalc();
     flushmmucache();
@@ -223,7 +255,8 @@ harness_setup_real_mode(uint16_t cs_sel, uint16_t ip, uint16_t ds_sel, uint16_t 
     cpu_cur_status = CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS;
     x86_setopcodes(ops_386, ops_386_0f, dynarec_ops_386, dynarec_ops_386_0f);
     flushmmucache();
-    codegen_reset();
+    if (!harness_keep_code_cache)
+        codegen_reset();
 }
 
 void
@@ -259,7 +292,8 @@ harness_setup_pm16(uint32_t gdt_base, uint32_t code_base, uint32_t data_base, ui
     cpu_state.pc = ip;
     ESP          = sp;
     flushmmucache();
-    codegen_reset();
+    if (!harness_keep_code_cache)
+        codegen_reset();
 }
 
 void
@@ -345,7 +379,8 @@ harness_setup_pm32(uint32_t gdt_base, uint32_t eip, uint32_t esp, int enable_pag
     cpu_state.pc = eip;
     ESP          = esp;
     flushmmucache();
-    codegen_reset();
+    if (!harness_keep_code_cache)
+        codegen_reset();
 }
 
 void
@@ -401,7 +436,8 @@ harness_setup_v86(uint32_t gdt_base, uint32_t idt_base, uint32_t tss_base,
     cpu_cur_status = CPU_STATUS_V86 | CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS;
     x86_setopcodes(ops_386, ops_386_0f, dynarec_ops_386, dynarec_ops_386_0f);
     flushmmucache();
-    codegen_reset();
+    if (!harness_keep_code_cache)
+        codegen_reset();
 }
 
 uint64_t
@@ -420,9 +456,11 @@ harness_run(int use_dynarec, uint64_t max_cycles)
     cpu_halted            = 0;
     timer_target          = 0x4000000000000000ULL;
 
+    harness_jit_writable(0);
     while (!harness_done && !cpu_halted && (tsc - start_tsc) < max_cycles) {
         exec386_dynarec(slice);
     }
+    harness_jit_writable(1);
 
     flags_rebuild();
     uint64_t elapsed = tsc - start_tsc;

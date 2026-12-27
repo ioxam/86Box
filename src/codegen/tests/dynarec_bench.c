@@ -14,6 +14,8 @@ usage(const char *prog)
     fprintf(stderr,
             "Usage: %s [options]\n"
             "  --validate           Run CPU correctness suite (dynarec vs interpreter)\n"
+            "  --passes <n>         Validation passes per case (default 3; code\n"
+            "                       run once per pass only runs recompiled from pass 3 on)\n"
             "  --list               List deterministic benchmark workloads\n"
             "  --workload <name>    Run a single workload\n"
             "  --all                Run all benchmark workloads\n"
@@ -43,6 +45,10 @@ main(int argc, char **argv)
             profile_csv = 1;
         } else if (strcmp(argv[i], "--workload") == 0 && i + 1 < argc) {
             workload_name = argv[++i];
+        } else if (strcmp(argv[i], "--passes") == 0 && i + 1 < argc) {
+            harness_dyn_passes = atoi(argv[++i]);
+            if (harness_dyn_passes < 1)
+                harness_dyn_passes = 1;
         } else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
             scale = atof(argv[++i]);
         } else {

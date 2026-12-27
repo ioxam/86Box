@@ -82,7 +82,7 @@ if(DYNAREC)
 
     target_link_libraries(86Box dynarec cgt)
 
-    if((DYNAREC_BENCH OR TIMING_TESTS) AND ARCH STREQUAL "x86_64")
+    if((DYNAREC_BENCH OR TIMING_TESTS) AND (ARCH STREQUAL "x86_64" OR ARCH STREQUAL "arm64"))
         add_subdirectory(tests)
     endif()
 endif()

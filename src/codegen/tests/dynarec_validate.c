@@ -16,7 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <86box/mem.h>
 #include "dynarec_harness.h"
+
+extern uint32_t mem_size;
 
 typedef struct validate_case_t {
     const char *name;
@@ -592,6 +595,50 @@ compare_snapshots(const validate_case_t *tc,
     return errs;
 }
 
+/* Passes per case. The dynarec marks a block the first time it reaches it,
+   recompiles it (running it through the interpreter's handlers) the second
+   time and runs the recompiled code only from the third time on, so code a
+   case runs once is only checked as recompiled code from pass 3. Pass 1 starts
+   from a hard reset and a flushed code cache; later passes soft-reset, keep the
+   code cache and invalidate the pages the guest changed in the pass before
+   (its stores into code, which the host-side reload of the case does not
+   mark). The interpreter runs the same passes so both sides see the same
+   reset sequence. */
+int harness_dyn_passes = 3;
+
+static uint8_t *pass_end_ram = NULL;
+
+static uint64_t
+run_passes(const validate_case_t *tc, int use_dynarec, guest_state_snapshot_t *snap, uint8_t *out)
+{
+    const size_t ram_bytes = (size_t) mem_size * 1024u;
+    uint64_t     cyc       = 0;
+
+    if (!pass_end_ram)
+        pass_end_ram = malloc(ram_bytes);
+
+    for (int pass = 0; pass < harness_dyn_passes; pass++) {
+        harness_keep_code_cache = (pass > 0);
+        harness_reset_state();
+        tc->setup();
+        harness_keep_code_cache = 0;
+        if (pass > 0) {
+            const uint8_t *now = harness_ram_ptr(0);
+            for (size_t pg = 0; pg < ram_bytes; pg += 0x1000) {
+                if (memcmp(now + pg, pass_end_ram + pg, 0x1000))
+                    mem_invalidate_range((uint32_t) pg, (uint32_t) pg + 0xfff);
+            }
+        }
+        cyc = harness_run(use_dynarec, tc->max_cycles);
+        if (pass + 1 < harness_dyn_passes)
+            memcpy(pass_end_ram, harness_ram_ptr(0), ram_bytes);
+    }
+    harness_capture_state(snap);
+    if (tc->out_len)
+        memcpy(out, harness_ram_ptr(tc->out_phys), tc->out_len);
+    return cyc;
+}
+
 int
 dynarec_run_validation_suite(void)
 {
@@ -601,7 +648,7 @@ dynarec_run_validation_suite(void)
     uint8_t      dyn_mem[256];
     const char  *cur_cpu = NULL;
 
-    printf("Running x86-64 dynarec CPU validation suite (%zu tests, dynarec vs interpreter)...\n", n);
+    printf("Running dynarec CPU validation suite (%zu tests, dynarec vs interpreter, %d passes)...\n", n, harness_dyn_passes);
     for (size_t i = 0; i < n; i++) {
         const validate_case_t *tc = &g_validate_cases[i];
         guest_state_snapshot_t snap_interp, snap_dyn;
@@ -611,21 +658,10 @@ dynarec_run_validation_suite(void)
             cur_cpu = tc->cpu_family;
         }
 
-        /* 1. Run under reference interpreter */
-        harness_reset_state();
-        tc->setup();
-        uint64_t cyc_interp = harness_run(0, tc->max_cycles);
-        harness_capture_state(&snap_interp);
-        if (tc->out_len)
-            memcpy(interp_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
-
-        /* 2. Run under x86-64 dynarec */
-        harness_reset_state();
-        tc->setup();
-        uint64_t cyc_dyn = harness_run(1, tc->max_cycles);
-        harness_capture_state(&snap_dyn);
-        if (tc->out_len)
-            memcpy(dyn_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
+        /* 1. Run under reference interpreter, 2. under the dynarec: the same
+           passes each, the state of the last one compared */
+        uint64_t cyc_interp = run_passes(tc, 0, &snap_interp, interp_mem);
+        uint64_t cyc_dyn    = run_passes(tc, 1, &snap_dyn, dyn_mem);
 
         int errs = compare_snapshots(tc, &snap_interp, interp_mem, &snap_dyn, dyn_mem);
         /* Extra semantic sanity assertions on key fault/FPU tests */
