@@ -308,6 +308,13 @@ harness_install_idt_gate32(uint32_t idt_base, int vec, uint16_t sel, uint32_t ha
 }
 
 void
+harness_set_cr0_bits(uint32_t bits)
+{
+    cr0 |= bits;
+    cpu_state.CR0.l = cr0;
+}
+
+void
 harness_setup_pm32(uint32_t gdt_base, uint32_t eip, uint32_t esp, int enable_paging, uint32_t unmapped_page_addr, uint32_t idt_base)
 {
     /* GDT:

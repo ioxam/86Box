@@ -141,6 +141,7 @@ void harness_reset_state(void);
 void harness_setup_real_mode(uint16_t cs_sel, uint16_t ip, uint16_t ds_sel, uint16_t ss_sel, uint16_t sp);
 void harness_setup_pm16(uint32_t gdt_base, uint32_t code_base, uint32_t data_base, uint32_t stack_base, uint16_t ip, uint16_t sp);
 void harness_setup_pm32(uint32_t gdt_base, uint32_t eip, uint32_t esp, int enable_paging, uint32_t unmapped_page_addr, uint32_t idt_base);
+void harness_set_cr0_bits(uint32_t bits);
 void harness_install_idt_gate32(uint32_t idt_base, int vec, uint16_t sel, uint32_t handler_eip, uint8_t dpl);
 void harness_setup_v86(uint32_t gdt_base, uint32_t idt_base, uint32_t tss_base,
                        uint32_t ring0_esp, uint32_t gp_handler_eip,

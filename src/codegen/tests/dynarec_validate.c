@@ -8,7 +8,8 @@
  *
  * Covers: Real mode, 16-bit PM, 32-bit PM, V86 mode, high-byte (AH/BH/CH/DH)
  * registers, exhaustive ALU flags, x87 rounding/_ftol/FDIV/NaN/overflow,
- * MMX & AMD K6-2 3DNow!, SMC, paging #PF flag preservation, and #GP/#UD faults.
+ * MMX & AMD K6-2 3DNow!, PMADDWD edge cases against computed results, SMC,
+ * paging #PF flag preservation, and #GP/#UD faults.
  */
 #include <math.h>
 #include <stdint.h>
@@ -16,8 +17,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <86box/86box.h>
 #include <86box/mem.h>
+#include "cpu.h"
 #include "dynarec_harness.h"
+#include "dynarec_timing_cases.h"
 
 extern uint32_t mem_size;
 
@@ -30,7 +34,13 @@ typedef struct validate_case_t {
     int      check_fpu;
     int      check_mmx;
     uint64_t max_cycles;
+    /* Optional: checks one side's output window against values computed here
+       (architectural results, not only interpreter == recompiler); returns
+       the number of mismatches */
+    int (*post_check)(const struct validate_case_t *tc, const char *side, const uint8_t *mem);
 } validate_case_t;
+
+#define VALIDATE_OUT_MAX 1024
 
 /* --------------------------------------------------------------------------
  * 1. Real mode: 16-bit & 8-bit ALU, high-byte ops, shifts, flags, loop
@@ -351,6 +361,305 @@ setup_pm32_mmx_3dnow(void)
 }
 
 /* --------------------------------------------------------------------------
+ * 6b. 32-bit PM with paging on AMD K6-2: PMADDWD edge cases
+ *
+ * An unrolled loop (two copies of the body per iteration, eight data sets)
+ * runs PMADDWD mm,mm, mm,m64, the same register as both operands, a
+ * PMADDWD of a PMADDWD result, and feeds the results straight into PSLLQ,
+ * PACKSSDW, PUNPCKHDQ, PSRLQ, MOVD r32,mm and PADDD. Data sets: 8000h*8000h
+ * in both pairs (each sum wraps to 80000000h), negative products, mixed
+ * signs, extremes and pseudo-random words. The m64 operand of one PMADDWD
+ * per copy comes through EBX: misaligned, across a page boundary, and twice
+ * on a not-present page (once across the boundary into it); the #PF handler
+ * logs error code, EIP, CR2 and the destination register, then skips the
+ * instruction. check_pm32_pmaddwd() compares every stored value with
+ * results computed here.
+ * -------------------------------------------------------------------------- */
+#define PMADDWD_SETS     8
+#define PMADDWD_IN       0x00200000u /* A, B per set (16 bytes) */
+#define PMADDWD_PTRS     0x00200800u /* EBX per set */
+#define PMADDWD_MEM      0x00230000u /* m64 operands, 3 pages */
+#define PMADDWD_NP       0x00400000u /* not-present page */
+#define PMADDWD_OUT      0x00210000u /* output window */
+#define PMADDWD_LOG      (PMADDWD_OUT + 0x10u) /* #PF log, 24 bytes per fault */
+#define PMADDWD_MM7      (PMADDWD_OUT + 0xf0u)
+#define PMADDWD_RES      (PMADDWD_OUT + 0x100u)
+#define PMADDWD_STRIDE   0x60u
+#define PMADDWD_OUT_LEN  (0x100u + PMADDWD_SETS * PMADDWD_STRIDE)
+#define PMADDWD_FAULT_A  4 /* set whose m64 operand crosses into the not-present page */
+#define PMADDWD_FAULT_B  7 /* set whose m64 operand is on the not-present page */
+
+static uint64_t pmaddwd_a[PMADDWD_SETS];
+static uint64_t pmaddwd_b[PMADDWD_SETS];
+static uint32_t pmaddwd_ptr[PMADDWD_SETS];
+static uint32_t pmaddwd_fault_eip[2]; /* PMADDWD MM6,[EBX] in copy 0 and 1 */
+
+static uint64_t
+pack_w(uint16_t w0, uint16_t w1, uint16_t w2, uint16_t w3)
+{
+    return (uint64_t) w0 | ((uint64_t) w1 << 16) | ((uint64_t) w2 << 32) | ((uint64_t) w3 << 48);
+}
+
+static uint64_t
+ref_pmaddwd(uint64_t a, uint64_t b)
+{
+    uint64_t r = 0;
+
+    for (int d = 0; d < 2; d++) {
+        int32_t  p0  = (int32_t) (int16_t) (a >> (d * 32)) * (int16_t) (b >> (d * 32));
+        int32_t  p1  = (int32_t) (int16_t) (a >> (d * 32 + 16)) * (int16_t) (b >> (d * 32 + 16));
+        uint32_t sum = (uint32_t) p0 + (uint32_t) p1; /* wraps: 8000h*8000h*2 = 80000000h */
+        r |= (uint64_t) sum << (d * 32);
+    }
+    return r;
+}
+
+static uint16_t
+ref_sat16(uint32_t v)
+{
+    int32_t s = (int32_t) v;
+
+    return (uint16_t) (s > 32767 ? 32767 : (s < -32768 ? -32768 : s));
+}
+
+static uint64_t
+ref_packssdw(uint64_t d, uint64_t s)
+{
+    return pack_w(ref_sat16((uint32_t) d), ref_sat16((uint32_t) (d >> 32)),
+                  ref_sat16((uint32_t) s), ref_sat16((uint32_t) (s >> 32)));
+}
+
+static uint64_t
+ref_paddd(uint64_t a, uint64_t b)
+{
+    return (uint64_t) (uint32_t) ((uint32_t) a + (uint32_t) b)
+        | ((uint64_t) (uint32_t) ((uint32_t) (a >> 32) + (uint32_t) (b >> 32)) << 32);
+}
+
+static int
+pmaddwd_set_faults(int set)
+{
+    return set == PMADDWD_FAULT_A || set == PMADDWD_FAULT_B;
+}
+
+static void
+emit_pmaddwd_body(x86_buf_t *b, int copy)
+{
+    xb_u8(b, 0x8b); xb_u8(b, 0x1a);                                     /* MOV EBX, [EDX] */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0x06);                     /* MOVQ MM0, [ESI] (A) */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0x4e); xb_u8(b, 0x08);     /* MOVQ MM1, [ESI+8] (B) */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0xd0);                     /* MOVQ MM2, MM0 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0xd1);                     /* PMADDWD MM2, MM1 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0xd8);                     /* MOVQ MM3, MM0 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0x5e); xb_u8(b, 0x08);     /* PMADDWD MM3, [ESI+8] */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0xe1);                     /* MOVQ MM4, MM1 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0xe4);                     /* PMADDWD MM4, MM4 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xfe); xb_u8(b, 0xfc);                     /* PADDD MM7, MM4 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0xf0);                     /* MOVQ MM6, MM0 */
+    pmaddwd_fault_eip[copy] = xb_pc(b);
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0x33);                     /* PMADDWD MM6, [EBX] (may #PF) */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f); xb_u8(b, 0xe8);                     /* MOVQ MM5, MM0 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0xe9);                     /* PMADDWD MM5, MM1 */
+    xb_u8(b, 0x0f); xb_u8(b, 0xf5); xb_u8(b, 0xed);                     /* PMADDWD MM5, MM5 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x17);                     /* MOVQ [EDI], MM2 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x5f); xb_u8(b, 0x08);     /* MOVQ [EDI+08h], MM3 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x67); xb_u8(b, 0x10);     /* MOVQ [EDI+10h], MM4 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x77); xb_u8(b, 0x18);     /* MOVQ [EDI+18h], MM6 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x6f); xb_u8(b, 0x38);     /* MOVQ [EDI+38h], MM5 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7e); xb_u8(b, 0xd0);                     /* MOVD EAX, MM2 */
+    xb_u8(b, 0x89); xb_u8(b, 0x47); xb_u8(b, 0x40);                     /* MOV [EDI+40h], EAX */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7e); xb_u8(b, 0xf0);                     /* MOVD EAX, MM6 */
+    xb_u8(b, 0x89); xb_u8(b, 0x47); xb_u8(b, 0x44);                     /* MOV [EDI+44h], EAX */
+    xb_u8(b, 0x0f); xb_u8(b, 0x73); xb_u8(b, 0xd5); xb_u8(b, 0x20);     /* PSRLQ MM5, 32 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7e); xb_u8(b, 0xe8);                     /* MOVD EAX, MM5 */
+    xb_u8(b, 0x89); xb_u8(b, 0x47); xb_u8(b, 0x48);                     /* MOV [EDI+48h], EAX */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6b); xb_u8(b, 0xdc);                     /* PACKSSDW MM3, MM4 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x5f); xb_u8(b, 0x28);     /* MOVQ [EDI+28h], MM3 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x6a); xb_u8(b, 0xf2);                     /* PUNPCKHDQ MM6, MM2 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x77); xb_u8(b, 0x30);     /* MOVQ [EDI+30h], MM6 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x73); xb_u8(b, 0xf2); xb_u8(b, 0x0d);     /* PSLLQ MM2, 13 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f); xb_u8(b, 0x57); xb_u8(b, 0x20);     /* MOVQ [EDI+20h], MM2 */
+    xb_u8(b, 0x83); xb_u8(b, 0xc6); xb_u8(b, 0x10);                     /* ADD ESI, 16 */
+    xb_u8(b, 0x83); xb_u8(b, 0xc7); xb_u8(b, (uint8_t) PMADDWD_STRIDE); /* ADD EDI, stride */
+    xb_u8(b, 0x83); xb_u8(b, 0xc2); xb_u8(b, 0x04);                     /* ADD EDX, 4 */
+}
+
+static void
+setup_pm32_pmaddwd(void)
+{
+    static const uint16_t pool[] = { 0x8000, 0x7fff, 0xffff, 0x0001, 0x0000, 0x8001, 0xfffe, 0x4000 };
+    uint32_t              seed   = 0x2545f491u;
+
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, PMADDWD_NP, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100800u, 0);
+
+    pmaddwd_a[0] = pack_w(0x8000, 0x8000, 0x8000, 0x8000); /* both sums 80000000h */
+    pmaddwd_b[0] = pack_w(0x8000, 0x8000, 0x8000, 0x8000);
+    pmaddwd_a[1] = pack_w((uint16_t) -3, (uint16_t) -1000, 7, (uint16_t) -32767); /* negative products */
+    pmaddwd_b[1] = pack_w(5, 2000, (uint16_t) -9, 32767);
+    pmaddwd_a[2] = pack_w(0x7fff, 0x8000, 0xffff, 0x0001); /* mixed signs */
+    pmaddwd_b[2] = pack_w(0x7fff, 0x7fff, 0xffff, 0x8000);
+    pmaddwd_a[3] = pack_w(0x8000, 0x7fff, 0x8000, 0x8000);
+    pmaddwd_b[3] = pack_w(0x8000, 0x8000, 0x7fff, 0x8001);
+    for (int i = 4; i < PMADDWD_SETS; i++) {
+        uint16_t w[8];
+        for (int j = 0; j < 8; j++) {
+            seed = seed * 1103515245u + 12345u;
+            w[j] = (seed & 0x80000000u) ? pool[(seed >> 16) & 7] : (uint16_t) (seed >> 8);
+        }
+        pmaddwd_a[i] = pack_w(w[0], w[1], w[2], w[3]);
+        pmaddwd_b[i] = pack_w(w[4], w[5], w[6], w[7]);
+    }
+    for (int i = 0; i < PMADDWD_SETS; i++) {
+        harness_mem_w64(PMADDWD_IN + i * 16u, pmaddwd_a[i]);
+        harness_mem_w64(PMADDWD_IN + i * 16u + 8u, pmaddwd_b[i]);
+    }
+
+    /* m64 operands: pseudo-random words, extremes in places */
+    for (uint32_t off = 0; off < 0x3000u; off += 2) {
+        seed = seed * 1103515245u + 12345u;
+        harness_mem_w16(PMADDWD_MEM + off, (seed & 0x40000000u) ? pool[(seed >> 16) & 7] : (uint16_t) (seed >> 8));
+    }
+    harness_mem_w32(PMADDWD_NP - 4u, 0x80008000u); /* low half of the operand crossing into the not-present page */
+    pmaddwd_ptr[0]               = PMADDWD_MEM + 0x0ffcu; /* across a page boundary */
+    pmaddwd_ptr[1]               = PMADDWD_MEM + 0x1003u; /* misaligned */
+    pmaddwd_ptr[2]               = PMADDWD_MEM + 0x1ff9u; /* misaligned, across a page boundary */
+    pmaddwd_ptr[3]               = PMADDWD_MEM + 0x2000u;
+    pmaddwd_ptr[PMADDWD_FAULT_A] = PMADDWD_NP - 4u;       /* #PF, across into the not-present page */
+    pmaddwd_ptr[5]               = PMADDWD_MEM + 0x0ffeu;
+    pmaddwd_ptr[6]               = PMADDWD_MEM + 0x1ffcu;
+    pmaddwd_ptr[PMADDWD_FAULT_B] = PMADDWD_NP + 0x100u;   /* #PF */
+    for (int i = 0; i < PMADDWD_SETS; i++)
+        harness_mem_w32(PMADDWD_PTRS + i * 4u, pmaddwd_ptr[i]);
+
+    memset(harness_ram_ptr(PMADDWD_OUT), 0xcc, PMADDWD_OUT_LEN);
+    harness_mem_w32(PMADDWD_OUT, PMADDWD_LOG);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+    xb_u8(&b, 0xbe); xb_u32(&b, PMADDWD_IN);                /* MOV ESI, inputs */
+    xb_u8(&b, 0xbf); xb_u32(&b, PMADDWD_RES);               /* MOV EDI, results */
+    xb_u8(&b, 0xba); xb_u32(&b, PMADDWD_PTRS);              /* MOV EDX, m64 pointers */
+    xb_u8(&b, 0xb9); xb_u32(&b, PMADDWD_SETS / 2);          /* MOV ECX, iterations */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xef); xb_u8(&b, 0xff);      /* PXOR MM7, MM7 */
+    uint32_t top = xb_here(&b);
+    emit_pmaddwd_body(&b, 0);
+    emit_pmaddwd_body(&b, 1);
+    xb_u8(&b, 0x49);                                        /* DEC ECX */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x85);                       /* JNZ top */
+    uint32_t j = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, j, top);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x3d); xb_u32(&b, PMADDWD_MM7); /* MOVQ [MM7 out], MM7 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x77);                       /* EMMS */
+    xb_exit(&b, 0);
+
+    /* #PF handler at 0x100800: log err, EIP, CR2, MM6; skip the 3-byte PMADDWD MM6, [EBX] */
+    x86_buf_t h;
+    xb_init(&h, harness_ram_ptr(0x00100800u), 0x00100800u, 256);
+    xb_u8(&h, 0x50);                                        /* PUSH EAX */
+    xb_u8(&h, 0x52);                                        /* PUSH EDX */
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x15); xb_u32(&h, PMADDWD_OUT); /* MOV EDX, [log pointer] */
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x44); xb_u8(&h, 0x24); xb_u8(&h, 0x08); /* MOV EAX, [ESP+8] (err) */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x02);                       /* MOV [EDX], EAX */
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x44); xb_u8(&h, 0x24); xb_u8(&h, 0x0c); /* MOV EAX, [ESP+12] (EIP) */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x42); xb_u8(&h, 0x04);      /* MOV [EDX+4], EAX */
+    xb_u8(&h, 0x0f); xb_u8(&h, 0x20); xb_u8(&h, 0xd0);      /* MOV EAX, CR2 */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x42); xb_u8(&h, 0x08);      /* MOV [EDX+8], EAX */
+    xb_u8(&h, 0x0f); xb_u8(&h, 0x7f); xb_u8(&h, 0x72); xb_u8(&h, 0x10); /* MOVQ [EDX+16], MM6 */
+    xb_u8(&h, 0x83); xb_u8(&h, 0xc2); xb_u8(&h, 0x18);      /* ADD EDX, 24 */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x15); xb_u32(&h, PMADDWD_OUT); /* MOV [log pointer], EDX */
+    xb_u8(&h, 0x83); xb_u8(&h, 0x44); xb_u8(&h, 0x24); xb_u8(&h, 0x0c); xb_u8(&h, 0x03); /* ADD [ESP+12], 3 */
+    xb_u8(&h, 0x5a);                                        /* POP EDX */
+    xb_u8(&h, 0x58);                                        /* POP EAX */
+    xb_u8(&h, 0x83); xb_u8(&h, 0xc4); xb_u8(&h, 0x04);      /* ADD ESP, 4 (error code) */
+    xb_u8(&h, 0xcf);                                        /* IRETD */
+}
+
+static int
+pmaddwd_expect64(const validate_case_t *tc, const char *side, const uint8_t *out, uint32_t off,
+                 uint64_t expect, const char *what, int set)
+{
+    uint64_t v;
+
+    memcpy(&v, out + off, 8);
+    if (v == expect)
+        return 0;
+    fprintf(stderr, "  FAIL [%s]: %s set %d (%s) = 0x%016llx, expected 0x%016llx\n",
+            tc->name, side, set, what, (unsigned long long) v, (unsigned long long) expect);
+    return 1;
+}
+
+static int
+pmaddwd_expect32(const validate_case_t *tc, const char *side, const uint8_t *out, uint32_t off,
+                 uint32_t expect, const char *what, int set)
+{
+    uint32_t v;
+
+    memcpy(&v, out + off, 4);
+    if (v == expect)
+        return 0;
+    fprintf(stderr, "  FAIL [%s]: %s set %d (%s) = 0x%08x, expected 0x%08x\n",
+            tc->name, side, set, what, v, expect);
+    return 1;
+}
+
+static int
+check_pm32_pmaddwd(const validate_case_t *tc, const char *side, const uint8_t *out)
+{
+    uint64_t mm7  = 0;
+    int      errs = 0;
+    int      flt  = 0;
+
+    for (int i = 0; i < PMADDWD_SETS; i++) {
+        const uint32_t o  = PMADDWD_RES - PMADDWD_OUT + (uint32_t) i * PMADDWD_STRIDE;
+        const uint64_t a  = pmaddwd_a[i];
+        const uint64_t b  = pmaddwd_b[i];
+        const uint64_t r1 = ref_pmaddwd(a, b);
+        const uint64_t r3 = ref_pmaddwd(b, b);
+        const uint64_t r5 = ref_pmaddwd(r1, r1);
+        uint64_t       r4;
+
+        if (pmaddwd_set_faults(i)) {
+            const uint32_t l = PMADDWD_LOG - PMADDWD_OUT + (uint32_t) flt * 24u;
+            uint32_t       cr2;
+
+            r4 = a; /* faulted: destination unchanged */
+            errs += pmaddwd_expect32(tc, side, out, l, 0, "#PF error code", i);
+            errs += pmaddwd_expect32(tc, side, out, l + 4, pmaddwd_fault_eip[i & 1], "#PF EIP", i);
+            memcpy(&cr2, out + l + 8, 4);
+            if (i == PMADDWD_FAULT_B)
+                errs += pmaddwd_expect32(tc, side, out, l + 8, pmaddwd_ptr[i], "#PF CR2", i);
+            else if ((cr2 & ~0xfffu) != PMADDWD_NP)
+                errs += pmaddwd_expect32(tc, side, out, l + 8, PMADDWD_NP, "#PF CR2 page", i);
+            errs += pmaddwd_expect64(tc, side, out, l + 16, a, "MM6 in #PF handler", i);
+            flt++;
+        } else {
+            uint64_t m;
+            memcpy(&m, harness_ram_ptr(pmaddwd_ptr[i]), 8);
+            r4 = ref_pmaddwd(a, m);
+        }
+        mm7 = ref_paddd(mm7, r3);
+
+        errs += pmaddwd_expect64(tc, side, out, o + 0x00, r1, "PMADDWD mm,mm", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x08, r1, "PMADDWD mm,[ESI+8]", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x10, r3, "PMADDWD mm4,mm4", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x18, r4, "PMADDWD mm,[EBX]", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x20, r1 << 13, "PSLLQ 13 of result", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x28, ref_packssdw(r1, r3), "PACKSSDW of results", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x30, (r4 >> 32) | (r1 & 0xffffffff00000000ull),
+                                 "PUNPCKHDQ of results", i);
+        errs += pmaddwd_expect64(tc, side, out, o + 0x38, r5, "PMADDWD of result, same reg", i);
+        errs += pmaddwd_expect32(tc, side, out, o + 0x40, (uint32_t) r1, "MOVD r32 of result", i);
+        errs += pmaddwd_expect32(tc, side, out, o + 0x44, (uint32_t) r4, "MOVD r32 of [EBX] result", i);
+        errs += pmaddwd_expect32(tc, side, out, o + 0x48, (uint32_t) (r5 >> 32), "PSRLQ 32 + MOVD", i);
+    }
+    errs += pmaddwd_expect32(tc, side, out, 0, PMADDWD_LOG + 2u * 24u, "#PF log end (2 faults)", -1);
+    errs += pmaddwd_expect64(tc, side, out, PMADDWD_MM7 - PMADDWD_OUT, mm7, "PADDD sum in MM7", -1);
+    return errs;
+}
+
+/* --------------------------------------------------------------------------
  * 7. 32-bit PM: Self-Modifying Code (immediate patch + opcode flip)
  * -------------------------------------------------------------------------- */
 static void
@@ -421,6 +730,310 @@ setup_pm32_paging_pf(void)
     xb_u8(&h, 0x0f); xb_u8(&h, 0x20); xb_u8(&h, 0xd0);       /* MOV EAX, CR2 */
     xb_u8(&h, 0x89); xb_u8(&h, 0x47); xb_u8(&h, 0x0c);       /* [0x20000c] = CR2 */
     xb_exit(&h, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 10b. 32-bit PM with paging: loads and stores of every size and kind, at
+ *      the end of a page, misaligned, across pages, faulting (P3 not present,
+ *      P4 read-only), on a device's handlers, into pages holding code, and
+ *      after a CR3 load or INVLPG moved a page. The guest program and its
+ *      memory map are in timing/v01_mem_access.s; checked against values
+ *      computed here as well as interpreter against recompiler.
+ * -------------------------------------------------------------------------- */
+#define MA_OUT   0x00200000u
+#define MA_D1    0x00380000u
+#define MA_D2    0x00381000u
+#define MA_P3    0x00382000u
+#define MA_P4    0x00383000u
+#define MA_E1    0x00386000u
+#define MA_D2_AT 0x0038c000u /* D2 and E2 are not where their identity map puts them */
+#define MA_E2_AT 0x0038e000u
+#define MA_DEV   0xfe000000u /* at linear 0xf00000 */
+#define MA_ITERS 6
+
+static mem_mapping_t ma_dev_mapping;
+static uint8_t       ma_dev_regs[0x1000];
+static uint32_t      ma_dev_reads;
+static uint32_t      ma_dev_writes;
+
+static uint8_t
+ma_dev_read_b(uint32_t addr, void *priv)
+{
+    (void) priv;
+    return ma_dev_regs[addr & 0xfff];
+}
+
+static uint16_t
+ma_dev_read_w(uint32_t addr, void *priv)
+{
+    uint16_t v;
+
+    (void) priv;
+    memcpy(&v, &ma_dev_regs[addr & 0xffe], 2);
+    return v;
+}
+
+/* +0x100 counts its reads, +0x104 returns the number of writes */
+static uint32_t
+ma_dev_read_l(uint32_t addr, void *priv)
+{
+    uint32_t v;
+
+    (void) priv;
+    if ((addr & 0xfff) == 0x100)
+        return ++ma_dev_reads;
+    if ((addr & 0xfff) == 0x104)
+        return ma_dev_writes;
+    memcpy(&v, &ma_dev_regs[addr & 0xffc], 4);
+    return v;
+}
+
+static void
+ma_dev_write_b(uint32_t addr, uint8_t val, void *priv)
+{
+    (void) priv;
+    ma_dev_writes++;
+    ma_dev_regs[addr & 0xfff] = val;
+}
+
+static void
+ma_dev_write_w(uint32_t addr, uint16_t val, void *priv)
+{
+    (void) priv;
+    ma_dev_writes++;
+    memcpy(&ma_dev_regs[addr & 0xffe], &val, 2);
+}
+
+static void
+ma_dev_write_l(uint32_t addr, uint32_t val, void *priv)
+{
+    (void) priv;
+    ma_dev_writes++;
+    memcpy(&ma_dev_regs[addr & 0xffc], &val, 4);
+}
+
+static uint8_t
+ma_dev_init(uint32_t off)
+{
+    return (uint8_t) (off * 13u + 5u);
+}
+
+/* D1 and D2 as the case starts; d holds both pages */
+static void
+ma_data_init(uint8_t *d)
+{
+    const double  d225 = 2.25, dm75 = -7.5, d3 = 3.0;
+    const float   f15  = 1.5f;
+
+    for (uint32_t i = 0; i < 0x1000u; i++) {
+        d[i]           = (uint8_t) (i * 7u + 3u);
+        d[0x1000u + i] = (uint8_t) (i * 11u + 1u);
+    }
+    memcpy(d + 0xff0, &d225, 8);
+    memcpy(d + 0xff8, &f15, 4);
+    memcpy(d + 0xffc, &dm75, 8); /* across D1/D2 */
+    memcpy(d + 0x30c, &d3, 8);
+}
+
+static void
+setup_pm32_mem_access(void)
+{
+    const uint64_t p3q = 0x0123456789abcdefull;
+    const double   d5  = 5.0;
+    uint8_t        d[0x2000];
+
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100c00u, 0);
+    memcpy(harness_ram_ptr(0x00100000u), vcase_mem_access, sizeof(vcase_mem_access));
+    ma_data_init(d);
+    memcpy(harness_ram_ptr(MA_D1), d, 0x1000);
+    memcpy(harness_ram_ptr(MA_D2_AT), d + 0x1000, 0x1000);
+    memset(harness_ram_ptr(MA_D2), 0xee, 0x1000);
+    harness_mem_w32(0x00021000u + (MA_D2 >> 12) * 4u, MA_D2_AT | 0x07u);
+    harness_mem_w32(0x00021000u + ((MA_E1 >> 12) + 1) * 4u, MA_E2_AT | 0x07u);
+    /* X: 0x1c0000 and 0x1c1000 at 0x1c8000, 0x700000-0x703000 at 0x780000 */
+    for (uint32_t p = 0; p < 2; p++)
+        harness_mem_w32(0x00021000u + (0x1c0u + p) * 4u, (0x001c8000u + (p << 12)) | 0x07u);
+    for (uint32_t p = 0; p < 4; p++)
+        harness_mem_w32(0x00021000u + (0x700u + p) * 4u, (0x00780000u + (p << 12)) | 0x07u);
+    harness_mem_w32(MA_P3 + 0x10, 0x13579bdfu);
+    harness_mem_w16(MA_P3 + 0x42, 0x2468);
+    memcpy(harness_ram_ptr(MA_P3 + 0x60), &d5, 8);
+    harness_mem_w64(MA_P3 + 0x88, p3q);
+    harness_mem_w32(MA_P4 + 0x90, 0x01020304u);
+    harness_mem_w32(0x00021000u + (0x00f00000u >> 12) * 4u, MA_DEV | 0x07u);
+    harness_mem_w32(0x00201008u, !!(cpu_features & CPU_FEATURE_MMX));
+
+    for (uint32_t i = 0; i < 0x1000u; i++)
+        ma_dev_regs[i] = ma_dev_init(i);
+    ma_dev_reads  = 0;
+    ma_dev_writes = 0;
+    /* mem_reset() (a new CPU) empties the mapping list */
+    if (read_mapping[MA_DEV >> MEM_GRANULARITY_BITS] != &ma_dev_mapping) {
+        memset(&ma_dev_mapping, 0, sizeof(ma_dev_mapping));
+        mem_mapping_add(&ma_dev_mapping, MA_DEV, 0x1000,
+                        ma_dev_read_b, ma_dev_read_w, ma_dev_read_l,
+                        ma_dev_write_b, ma_dev_write_w, ma_dev_write_l,
+                        NULL, MEM_MAPPING_EXTERNAL, NULL);
+    }
+}
+
+static int
+ma_expect(const validate_case_t *tc, const char *side, const uint8_t *out, uint32_t off,
+          const void *expect, uint32_t len, const char *what)
+{
+    if (!memcmp(out + off, expect, len))
+        return 0;
+    fprintf(stderr, "  FAIL [%s]: %s %s at +0x%03x:", tc->name, side, what, off);
+    for (uint32_t i = 0; i < len; i++)
+        fprintf(stderr, " %02x", out[off + i]);
+    fprintf(stderr, ", expected");
+    for (uint32_t i = 0; i < len; i++)
+        fprintf(stderr, " %02x", ((const uint8_t *) expect)[i]);
+    fprintf(stderr, "\n");
+    return 1;
+}
+
+static int
+ma_expect32(const validate_case_t *tc, const char *side, const uint8_t *out, uint32_t off, uint32_t v, const char *what)
+{
+    return ma_expect(tc, side, out, off, &v, 4, what);
+}
+
+static int
+check_pm32_mem_access(const validate_case_t *tc, const char *side, const uint8_t *out)
+{
+    static const struct {
+        uint32_t err;
+        uint32_t cr2; /* 0: the page of P3, any byte (an access across D2/P3) */
+    } faults[] = {
+        { 0, MA_P3 + 0x10 }, { 2, MA_P3 + 0x20 }, { 2, MA_P3 + 0x31 }, { 0, MA_P3 + 0x42 },
+        { 2, MA_P3 + 0x54 }, { 0, MA_P3 + 0x60 }, { 2, MA_P3 + 0x70 }, { 2, 0 }, { 0, 0 },
+        { 3, MA_P4 + 0x80 }, { 3, MA_P4 + 0x91 }, { 0, MA_P3 + 0x88 }, { 2, MA_P3 + 0x90 }
+    };
+    const int      mmx = !!(cpu_features & CPU_FEATURE_MMX);
+    const int      per = mmx ? 13 : 11;
+    const uint32_t it  = MA_ITERS - 1;
+    const uint32_t ebx = it * 4u + 0x11223344u, edx = ~ebx;
+    const double   d225 = 2.25, d15 = 1.5, d3 = 3.0, dm75 = -7.5, d5 = 5.0;
+    const float    f225 = 2.25f;
+    uint8_t        d[0x2000];
+    uint8_t        e[0x10];
+    uint64_t       mm0, mm1, mm2;
+    uint32_t       v;
+    int            errs = 0;
+
+    /* loads from D1 (never written) */
+    ma_data_init(d);
+    errs += ma_expect(tc, side, out, 0x000, d + 0xffc, 4, "MOV r32, last dword");
+    errs += ma_expect(tc, side, out, 0x004, d + 0xffe, 2, "MOV r16, last word");
+    errs += ma_expect(tc, side, out, 0x006, d + 0xfff, 1, "MOV r8, last byte");
+    errs += ma_expect(tc, side, out, 0x007, d + 0xffd, 1, "MOV DH");
+    errs += ma_expect(tc, side, out, 0x008, &d15, 8, "FLD m32");
+    errs += ma_expect(tc, side, out, 0x010, &d225, 8, "FLD m64");
+    errs += ma_expect(tc, side, out, 0x018, d + 0x101, 4, "MOV r32, misaligned");
+    errs += ma_expect(tc, side, out, 0x01c, d + 0x203, 2, "MOV r16, misaligned");
+    errs += ma_expect(tc, side, out, 0x020, &d3, 8, "FLD m64, misaligned");
+    errs += ma_expect(tc, side, out, 0x028, d + 0xffe, 4, "MOV r32, across D1/D2");
+    errs += ma_expect(tc, side, out, 0x02c, d + 0xfff, 2, "MOV r16, across D1/D2");
+    errs += ma_expect(tc, side, out, 0x030, &dm75, 8, "FLD m64, across D1/D2");
+    errs += ma_expect(tc, side, out, 0x038, d + 0xff8, 4, "MOV EAX, moffs");
+    errs += ma_expect32(tc, side, out, 0x03c, d[0x7ff] + it, "MOVZX");
+    memcpy(&mm0, d + 0xff8, 8);
+    memcpy(&mm1, d + 0xffc, 8);
+    memcpy(&mm2, d + 0x105, 8);
+    mm0 = ((mm0 + mm1) & 0xffffffffull) | ((((mm0 >> 32) + (mm1 >> 32)) & 0xffffffffull) << 32);
+
+    /* the stores to D2 0xfc0-0xfff and across E1/E2, in program order */
+    memcpy(&d[0x1ff8], &d225, 8);
+    memcpy(&d[0x1ff4], &f225, 4);
+    memcpy(&d[0x1ffc], &ebx, 4);
+    memcpy(&d[0x1ffe], &edx, 2);
+    d[0x1fff] = (uint8_t) (ebx >> 8);
+    d[0x1fef] = 0x77;
+    d[0x1fec] = 0x34;
+    d[0x1fed] = 0x12;
+    v = 0xcafebabeu;
+    memcpy(&d[0x1fe8], &v, 4);
+    memset(&d[0x1fe4], 0, 4);
+    memcpy(&d[0x1fe0], &edx, 4);
+    memcpy(&d[0x1fdd], &ebx, 4);
+    memcpy(&d[0x1fdb], &edx, 2);
+    d[0x1fc1] = (uint8_t) edx;
+    memcpy(&d[0x1fd1], &f225, 4);
+    v = 0xa5a5a5a5u; /* before the store across D2/P3 */
+    memcpy(&d[0x1ffc], &v, 4);
+    memcpy(&d[0x1ffe], &edx, 2);
+    memset(e, 0, sizeof(e));
+    memcpy(&e[3], &d3, 8);
+    memcpy(&e[5], &ebx, 4);
+    memcpy(&e[7], &edx, 2);
+    if (mmx) {
+        memcpy(&d[0x1fc8], &mm0, 8);
+        memcpy(&d[0x1fc3], &mm2, 8);
+        memcpy(&e[11], &mm0, 5);
+    }
+    errs += ma_expect(tc, side, out, 0x040, d + 0x1fc0, 0x40, "D2 0xfc0-0xfff");
+    errs += ma_expect(tc, side, out, 0x080, e, 0x10, "E1 0xff8-E2 0x007");
+
+    /* P3 and P4 (made present and writable again by the handler) */
+    errs += ma_expect32(tc, side, out, 0x090, 0x13579bdfu, "MOV r32 from P3");
+    errs += ma_expect(tc, side, out, 0x094, "\x68\x24", 2, "MOV r16 from P3");
+    errs += ma_expect(tc, side, out, 0x098, &d5, 8, "FLD m64 from P3");
+    errs += ma_expect32(tc, side, out, 0x0a0, 0xa5u | ((edx & 0xffffffu) << 8), "MOV r32 across D2/P3");
+    errs += ma_expect32(tc, side, out, 0x0a4, 0x01025c04u, "P4 after MOV m8, imm");
+    errs += ma_expect32(tc, side, out, 0x0a8, 0, "X");
+
+    /* the device */
+    v = (uint32_t) ma_dev_init(0x10) | (uint32_t) ma_dev_init(0x11) << 8 | (uint32_t) ma_dev_init(0x12) << 16 | (uint32_t) ma_dev_init(0x13) << 24;
+    errs += ma_expect32(tc, side, out, 0x100, v, "device dword");
+    errs += ma_expect(tc, side, out, 0x104, (uint8_t[]) { ma_dev_init(0x12), ma_dev_init(0x13) }, 2, "device word");
+    errs += ma_expect(tc, side, out, 0x106, (uint8_t[]) { ma_dev_init(0x13) }, 1, "device byte");
+    errs += ma_expect32(tc, side, out, 0x108, 0x40302010u + it, "device dword written");
+    errs += ma_expect32(tc, side, out, 0x10c, ((0x40302010u + it) & 0xffffu) | (uint32_t) ma_dev_init(0x26) << 16 | 0x20000000u, "device word and AH written");
+    errs += ma_expect32(tc, side, out, 0x110, 0x0badf00du, "device dword imm written");
+    errs += ma_expect32(tc, side, out, 0x114, 2 * it + 1, "device reads (last first read)");
+    errs += ma_expect32(tc, side, out, 0x118, MA_ITERS * (MA_ITERS + 1), "device reads (sum of second reads)");
+    errs += ma_expect32(tc, side, out, 0x11c, 4 * MA_ITERS, "device writes");
+
+    /* the patched code */
+    errs += ma_expect32(tc, side, out, 0x140, it * 8u + 0x01020304u, "code after MOV m32");
+    errs += ma_expect32(tc, side, out, 0x144, 1000u + ((it & 1) ? 0x00070000u + it : (uint32_t) -(0x00070000 + (int) it)), "code after XOR m8 and MOV m16");
+    errs += ma_expect32(tc, side, out, 0x148, ((it * 8u + 0x01020304u) & ~0xffu) | (((it * 8u + 0x01020304u) >> 8) & 0xffu), "code after MOV m8");
+    errs += ma_expect32(tc, side, out, 0x14c, it * 8u + 0x01020304u, "data in the loop's code page");
+
+    /* L5 to A (even) or B (odd) with a CR3 load, L6 to B (even) or A with INVLPG */
+    errs += ma_expect32(tc, side, out, 0x180, 0x5000u + it, "L5 read back");
+    errs += ma_expect32(tc, side, out, 0x184, 0x6000u + it, "L6 read back");
+    errs += ma_expect32(tc, side, out, 0x188, 0x5000u + ((it & 1) ? it - 1 : it), "A+0x40 (L5, even)");
+    errs += ma_expect32(tc, side, out, 0x18c, 0x5000u + ((it & 1) ? it : it - 1), "B+0x40 (L5, odd)");
+    errs += ma_expect32(tc, side, out, 0x190, 0x6000u + ((it & 1) ? it : it - 1), "A+0x80 (L6, odd)");
+    errs += ma_expect32(tc, side, out, 0x194, 0x6000u + ((it & 1) ? it - 1 : it), "B+0x80 (L6, even)");
+
+    if (mmx) {
+        errs += ma_expect(tc, side, out, 0x1c0, d + 0xff8, 8, "MOVQ, last qword");
+        errs += ma_expect(tc, side, out, 0x1c8, d + 0xffc, 8, "MOVQ, across D1/D2");
+        errs += ma_expect(tc, side, out, 0x1d0, d + 0x105, 8, "MOVQ, misaligned");
+        errs += ma_expect(tc, side, out, 0x1d8, "\xef\xcd\xab\x89\x67\x45\x23\x01", 8, "MOVQ from P3");
+    }
+
+    /* the #PF log: every access to P3 and P4 faults once in iterations 4-5 */
+    errs += ma_expect32(tc, side, out, 0x1fc, MA_OUT + 0x200u + 16u * 2u * (uint32_t) per, "#PF log end");
+    for (int n = 0; n < 2 * per; n++) {
+        const uint32_t o = 0x200u + 16u * (uint32_t) n;
+        const int      f = n % per;
+        uint32_t       cr2;
+
+        errs += ma_expect32(tc, side, out, o, faults[f].err, "#PF error code");
+        memcpy(&cr2, out + o + 8, 4);
+        if (faults[f].cr2)
+            errs += ma_expect32(tc, side, out, o + 8, faults[f].cr2, "#PF CR2");
+        else if ((cr2 & ~0xfffu) != MA_P3)
+            errs += ma_expect32(tc, side, out, o + 8, MA_P3, "#PF CR2 page (across D2/P3)");
+        if (f == 7)
+            errs += ma_expect32(tc, side, out, o + 12, 0xa5a5a5a5u, "D2 at the #PF of a store across D2/P3");
+    }
+    return errs;
 }
 
 /* --------------------------------------------------------------------------
@@ -510,6 +1123,88 @@ setup_v86_mode(void)
     xb_exit(&gp, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * pm32_mmx_stale_walk: MOVQ [m],MM0 with its displacement on the next page
+ * takes #MF (a pending 0/0) before its displacement is walked for. The handler
+ * takes that page away and runs MOVD [m],MM0, which a Cyrix does not compile:
+ * it must not walk to the page the MOVQ left behind (no #PF).
+ * -------------------------------------------------------------------------- */
+#define SW_OUT 0x00200000u /* #PF count, CR2; +10h MOVD, +20h MOVQ, +100h MM0 */
+#define SW_PTE (0x00021000u + 0x111u * 4u)
+
+static void
+sw_map(x86_buf_t *b, uint32_t pte)
+{
+    /* No ModR/M with memory: none of these has a fetch_ea of its own */
+    xb_u8(b, 0xb8); xb_u32(b, pte);                    /* MOV EAX, pte */
+    xb_u8(b, 0xa3); xb_u32(b, SW_PTE);                 /* MOV [SW_PTE], EAX */
+    xb_u8(b, 0x0f); xb_u8(b, 0x20); xb_u8(b, 0xd8);    /* MOV EAX, CR3 */
+    xb_u8(b, 0x0f); xb_u8(b, 0x22); xb_u8(b, 0xd8);    /* MOV CR3, EAX */
+    xb_u8(b, 0xeb); xb_u8(b, 0x00);                    /* JMP $+2 */
+}
+
+static void
+setup_pm32_mmx_stale_walk(void)
+{
+    x86_buf_t b;
+
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0, 0x00002000u);
+    harness_set_cr0_bits(0x20); /* NE */
+    harness_install_idt_gate32(0x00002000u, 16, 0x08, 0x00100400u, 0);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100600u, 0);
+    memset(harness_ram_ptr(SW_OUT), 0, 0x40);
+    harness_mem_w16(SW_OUT + 0x108u, 0x037e); /* invalid operation unmasked */
+    harness_mem_w64(SW_OUT + 0x100u, 0x0123456789abcdefull);
+
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 512);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x05); xb_u32(&b, SW_OUT + 0x100u); /* MOVQ MM0, [m] */
+    xb_u8(&b, 0xbe); xb_u32(&b, 10);                   /* MOV ESI, 10 */
+    xb_u8(&b, 0xeb); xb_u8(&b, 0x00);                  /* JMP $+2 */
+    uint32_t top = xb_here(&b);
+    xb_u8(&b, 0xdb); xb_u8(&b, 0xe3);                  /* FNINIT */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x2d); xb_u32(&b, SW_OUT + 0x108u); /* FLDCW [m] */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xee);                  /* FLDZ */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xee);                  /* FLDZ */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xfe); xb_u8(&b, 5);    /* CMP ESI, 5 */
+    xb_u8(&b, 0x77); xb_u8(&b, 2);                     /* JA +2: the first rounds only compile the MOVQ */
+    xb_u8(&b, 0xde); xb_u8(&b, 0xf9);                  /* FDIVP: pending, TOP as without it */
+    xb_u8(&b, 0xbb);                                   /* MOV EBX, back */
+    uint32_t back = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_u8(&b, 0xe9); xb_u32(&b, 0x00110ff0u - (0x00100000u + xb_here(&b) + 4u)); /* JMP 110ff0h */
+    harness_mem_w32(0x00100000u + back, 0x00100000u + xb_here(&b));
+    xb_u8(&b, 0x4e);                                   /* DEC ESI */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x85);                  /* JNZ top */
+    uint32_t j = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, j, top);
+    xb_exit(&b, 0);
+
+    xb_init(&b, harness_ram_ptr(0x00110ff0u), 0x00110ff0u, 64);
+    for (int i = 0; i < 11; i++)
+        xb_u8(&b, 0x90);                               /* NOP: the opcode's fetch ends with the page, the displacement does not */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x05); xb_u32(&b, SW_OUT + 0x20u); /* MOVQ [m], MM0 */
+    xb_u8(&b, 0xff); xb_u8(&b, 0xe3);                  /* JMP EBX */
+
+    /* #MF */
+    xb_init(&b, harness_ram_ptr(0x00100400u), 0x00100400u, 256);
+    xb_u8(&b, 0xdb); xb_u8(&b, 0xe2);                  /* FNCLEX */
+    sw_map(&b, 0);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7e); xb_u8(&b, 0x05); xb_u32(&b, SW_OUT + 0x10u); /* MOVD [m], MM0 */
+    sw_map(&b, 0x00111007u);
+    xb_u8(&b, 0x83); xb_u8(&b, 0x04); xb_u8(&b, 0x24); xb_u8(&b, 0x07); /* ADD [ESP], 7: past the MOVQ */
+    xb_u8(&b, 0xcf);                                   /* IRETD */
+
+    /* #PF: count it, map the page, try again */
+    xb_init(&b, harness_ram_ptr(0x00100600u), 0x00100600u, 256);
+    xb_u8(&b, 0xff); xb_u8(&b, 0x05); xb_u32(&b, SW_OUT); /* INC [count] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x20); xb_u8(&b, 0xd0); /* MOV EAX, CR2 */
+    xb_u8(&b, 0xa3); xb_u32(&b, SW_OUT + 4u);          /* MOV [CR2 out], EAX */
+    sw_map(&b, 0x00111007u);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc4); xb_u8(&b, 0x04); /* ADD ESP, 4 */
+    xb_u8(&b, 0xcf);                                   /* IRETD */
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -517,8 +1212,11 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_flags_exhaustive", "pentium_p55c", setup_pm32_flags_exhaustive, 0x00200000u, 12,  0, 0, 5000000 },
     { "pm32_x87_fpu",          "pentium_p55c", setup_pm32_x87_fpu,          0x00200080u, 64,  1, 0, 5000000 },
     { "pm32_mmx_3dnow",        "k6_2",        setup_pm32_mmx_3dnow,        0x00200040u, 32,  0, 1, 5000000 },
+    { "pm32_mmx_pmaddwd",      "k6_2",        setup_pm32_pmaddwd,          PMADDWD_OUT, PMADDWD_OUT_LEN, 0, 1, 5000000, check_pm32_pmaddwd },
+    { "pm32_mmx_stale_walk",   "cx6x86mx",    setup_pm32_mmx_stale_walk,   SW_OUT,      0x40, 0, 1, 5000000 },
     { "pm32_smc",              "pentium_p55c", setup_pm32_smc,              0x00200000u, 4,   0, 0, 5000000 },
     { "pm32_paging_pf",        "pentium_p55c", setup_pm32_paging_pf,        0x00200000u, 16,  0, 0, 5000000 },
+    { "pm32_mem_access",       "pentium_p55c", setup_pm32_mem_access,       MA_OUT,      1024, 0, 0, 5000000, check_pm32_mem_access },
     { "pm32_gp_ud_fault",      "pentium_p55c", setup_pm32_gp_ud_fault,      0x00200000u, 20,  0, 0, 5000000 },
     { "v86_mode",              "pentium_p55c", setup_v86_mode,              0x00200000u, 16,  0, 0, 5000000 },
 };
@@ -644,8 +1342,8 @@ dynarec_run_validation_suite(void)
 {
     const size_t n        = sizeof(g_validate_cases) / sizeof(g_validate_cases[0]);
     int          failures = 0;
-    uint8_t      interp_mem[256];
-    uint8_t      dyn_mem[256];
+    uint8_t      interp_mem[VALIDATE_OUT_MAX];
+    uint8_t      dyn_mem[VALIDATE_OUT_MAX];
     const char  *cur_cpu = NULL;
 
     printf("Running dynarec CPU validation suite (%zu tests, dynarec vs interpreter, %d passes)...\n", n, harness_dyn_passes);
@@ -653,6 +1351,11 @@ dynarec_run_validation_suite(void)
         const validate_case_t *tc = &g_validate_cases[i];
         guest_state_snapshot_t snap_interp, snap_dyn;
 
+        if (tc->out_len > VALIDATE_OUT_MAX) {
+            fprintf(stderr, "  FAIL [%s]: out_len %u > %u\n", tc->name, tc->out_len, VALIDATE_OUT_MAX);
+            failures++;
+            continue;
+        }
         if (!cur_cpu || strcmp(cur_cpu, tc->cpu_family) != 0) {
             harness_init_machine(tc->cpu_family, 16);
             cur_cpu = tc->cpu_family;
@@ -664,6 +1367,10 @@ dynarec_run_validation_suite(void)
         uint64_t cyc_dyn    = run_passes(tc, 1, &snap_dyn, dyn_mem);
 
         int errs = compare_snapshots(tc, &snap_interp, interp_mem, &snap_dyn, dyn_mem);
+        if (tc->post_check) {
+            errs += tc->post_check(tc, "interp", interp_mem);
+            errs += tc->post_check(tc, "dyn", dyn_mem);
+        }
         /* Extra semantic sanity assertions on key fault/FPU tests */
         if (errs == 0 && strcmp(tc->name, "pm32_paging_pf") == 0) {
             uint32_t cr2;
