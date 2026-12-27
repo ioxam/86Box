@@ -1,0 +1,159 @@
+diff --git a/src/video/vid_voodoo_blitter.c b/src/video/vid_voodoo_blitter.c
+index 4e70df5bc..54fe2e3f5 100644
+--- a/src/video/vid_voodoo_blitter.c
++++ b/src/video/vid_voodoo_blitter.c
+@@ -473,6 +473,8 @@ skip_pixel:
+     }
+ }
+ 
++extern void voodoo_record_fill(voodoo_t *voodoo, const voodoo_params_t *params);
++
+ void
+ voodoo_fastfill(voodoo_t *voodoo, voodoo_params_t *params)
+ {
+@@ -480,6 +482,8 @@ voodoo_fastfill(voodoo_t *voodoo, voodoo_params_t *params)
+     int low_y;
+     int high_y;
+ 
++    voodoo_record_fill(voodoo, params);
++
+     if (params->fbzMode & (1 << 17)) {
+         int y_origin = (voodoo->type >= VOODOO_BANSHEE) ? (voodoo->y_origin_swap + 1) : voodoo->v_disp;
+ 
+diff --git a/src/video/vid_voodoo_record.h b/src/video/vid_voodoo_record.h
+new file mode 100644
+index 000000000..dc9bb6017
+--- /dev/null
++++ b/src/video/vid_voodoo_record.h
+@@ -0,0 +1,97 @@
++/* Writes what a running program draws as scenes for tools/perf/voodoo: a copy of the frame buffer, then 5000 triangles
++   with their textures and the fast fills between them. Only for measuring: a scene holds the textures of the program.
++     VOODOO_SCENES=<folder>        records; without it nothing happens
++     VOODOO_SCENES_EVERY=<seconds> of emulated time from one scene to the next, 10 if not set; at most 60 scenes
++     VOODOO_SCENES_CARD=1          the second card of an SLI pair instead of the first */
++#define RECORD_TRIANGLES 5000
++#define RECORD_TEXELS    (256 * 256 + 128 * 128 + 64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1 + 1)
++
++enum { REC_FRAMEBUFFER = 1, REC_TEXTURE, REC_TRIANGLE, REC_FILL };
++
++uint32_t voodoo_record_texture[2][TEX_CACHE_MAX]; /* counts what was decoded into each entry of the texture cache */
++
++static uint32_t record_seen[2][TEX_CACHE_MAX];
++static FILE    *record_file;
++static int      record_scenes;
++static int      record_left;
++static uint64_t record_next;
++
++static void
++record_write(uint32_t type, uint32_t a, uint32_t b, const void *data, uint32_t size)
++{
++    uint32_t head[4] = { type, a, b, size };
++
++    fwrite(head, 1, sizeof(head), record_file);
++    fwrite(data, 1, size, record_file);
++}
++
++/* Is this card being recorded now? Starts a scene when it is time for one. */
++static int
++record_active(voodoo_t *voodoo)
++{
++    static const char *folder;
++    static double      every;
++    static int         card = -1;
++    char               name[1024];
++    uint8_t           *fb;
++
++    if (card < 0) {
++        folder = getenv("VOODOO_SCENES");
++        every  = getenv("VOODOO_SCENES_EVERY") ? atof(getenv("VOODOO_SCENES_EVERY")) : 10;
++        card   = getenv("VOODOO_SCENES_CARD") ? !!atoi(getenv("VOODOO_SCENES_CARD")) : 0;
++    }
++    if (!folder || (voodoo->set && voodoo->set->nr_cards == 2 && voodoo != voodoo->set->voodoos[card]))
++        return 0;
++    if (record_file)
++        return 1;
++    if (tsc < record_next || record_scenes == 60)
++        return 0;
++
++    snprintf(name, sizeof(name), "%s/scene-%02d-%05ds.bin", folder, record_scenes++, (int) (tsc / cpu_s->rspeed));
++    record_next = tsc + (uint64_t) (every * cpu_s->rspeed);
++    record_file = fopen(name, "wb");
++    if (!record_file)
++        return 0;
++    voodoo_wait_for_render_thread_idle(voodoo);
++    const uint32_t head[24] = {
++        0x56445651, sizeof(voodoo_params_t), voodoo->type, voodoo->dual_tmus, voodoo->bilinear_enabled, voodoo->dithersub_enabled,
++        voodoo->fb_mask, voodoo->row_width, voodoo->aux_row_width, voodoo->col_tiled, voodoo->aux_tiled, voodoo->y_origin_swap,
++        voodoo->v_disp, voodoo->trexInit1[0], voodoo->tmuConfig, voodoo->odd_even_mask, voodoo->render_threads, voodoo->initEnable,
++        voodoo->fbiInit1, voodoo->fb_size, 0, voodoo->set ? voodoo->set->nr_cards : 1, 0, 0
++    };
++    fwrite(head, 1, sizeof(head), record_file);
++    fb = calloc(1, 16 << 20);
++    memcpy(fb, voodoo->fb_mem, (voodoo->fb_mask + 1) < (16 << 20) ? (voodoo->fb_mask + 1) : (16 << 20));
++    record_write(REC_FRAMEBUFFER, 0, 0, fb, 16 << 20);
++    free(fb);
++    memset(record_seen, 0xff, sizeof(record_seen));
++    record_left = RECORD_TRIANGLES;
++    return 1;
++}
++
++static void
++voodoo_record_triangle(voodoo_t *voodoo, const voodoo_params_t *params)
++{
++    if (!record_active(voodoo))
++        return;
++    for (int tmu = 0; tmu <= (voodoo->dual_tmus ? 1 : 0); tmu++) {
++        const int entry = params->tex_entry[tmu];
++
++        if (record_seen[tmu][entry] != voodoo_record_texture[tmu][entry]) {
++            record_seen[tmu][entry] = voodoo_record_texture[tmu][entry];
++            record_write(REC_TEXTURE, tmu, entry, voodoo->texture_cache[tmu][entry].data, RECORD_TEXELS * 4);
++        }
++    }
++    record_write(REC_TRIANGLE, voodoo->col_tiled | (voodoo->aux_tiled << 1), voodoo->y_origin_swap, params, sizeof(*params));
++    if (!--record_left) {
++        fclose(record_file);
++        record_file = NULL;
++    }
++}
++
++void
++voodoo_record_fill(voodoo_t *voodoo, const voodoo_params_t *params)
++{
++    if (record_active(voodoo))
++        record_write(REC_FILL, voodoo->row_width, voodoo->aux_row_width, params, sizeof(*params));
++}
+diff --git a/src/video/vid_voodoo_render.c b/src/video/vid_voodoo_render.c
+index 0db097855..51df6dc94 100644
+--- a/src/video/vid_voodoo_render.c
++++ b/src/video/vid_voodoo_render.c
+@@ -919,6 +919,8 @@ voodoo_codegen_tex_alpha_used(const voodoo_params_t *params)
+ int voodoo_recomp = 0;
+ #endif
+ 
++#include "vid_voodoo_record.h"
++
+ static void
+ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int ystart, int yend, int odd_even)
+ {
+@@ -1955,6 +1957,7 @@ voodoo_queue_triangle(voodoo_t *voodoo, voodoo_params_t *params)
+         voodoo_use_texture(voodoo, params, 1);
+ 
+     memcpy(params_new, params, sizeof(voodoo_params_t));
++    voodoo_record_triangle(voodoo, params_new);
+ 
+     PARAMS_WRITE_IDX(voodoo)++;
+ 
+diff --git a/src/video/vid_voodoo_texture.c b/src/video/vid_voodoo_texture.c
+index 99570e634..764dbea4e 100644
+--- a/src/video/vid_voodoo_texture.c
++++ b/src/video/vid_voodoo_texture.c
+@@ -349,6 +349,8 @@ voodoo_use_texture(voodoo_t *voodoo, voodoo_params_t *params, int tmu)
+         fatal("Texture cache full!\n");
+ 
+     c = voodoo->texture_last_removed;
++    extern uint32_t voodoo_record_texture[2][TEX_CACHE_MAX];
++    voodoo_record_texture[tmu][c]++;
+ 
+     if ((voodoo->params.tLOD[tmu] & LOD_SPLIT) && (voodoo->params.tLOD[tmu] & LOD_ODD) && voodoo_tlod_uses_multibase(voodoo, tmu))
+         voodoo->texture_cache[tmu][c].base = params->texBaseAddr1[tmu];
