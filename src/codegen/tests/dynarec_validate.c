@@ -12,6 +12,7 @@
  * paging #PF flag preservation, and #GP/#UD faults.
  */
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1912,3 +1913,5 @@ dynarec_run_timing_suite(const char *cpu_filter, const char *case_filter)
     }
     return 0;
 }
+
+#include "dynarec_random.h"

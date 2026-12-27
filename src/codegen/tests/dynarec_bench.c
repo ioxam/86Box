@@ -22,6 +22,9 @@ usage(const char *prog)
             "  --tcpu <name>        Only this CPU family for --timing\n"
             "  --tcase <substr>     Only cases whose name contains this for --timing (the slow\n"
             "                       code_memory ones run only this way)\n"
+            "  --random <a> <b>     Random programs, seeds a to b - 1, one line each (compare two\n"
+            "                       builds); --tcpu, --passes, --softfloat and --fpu-env before it\n"
+            "  --random-interp <a> <b>  The same under the interpreter\n"
             "  --softfloat          Validate with the softfloat x87 (fpu_softfloat = 1)\n"
             "  --fpu-env            cpu_dyn_accurate_fpu_env = 1: the recompiler records the x87\n"
             "                       pointers, which are then compared too\n"
@@ -66,6 +69,12 @@ main(int argc, char **argv)
             do_validate = 1;
         } else if (strcmp(argv[i], "--timing") == 0) {
             do_timing = 1;
+        } else if ((!strcmp(argv[i], "--random") || !strcmp(argv[i], "--random-interp")) && i + 2 < argc) {
+            const int      interp = !strcmp(argv[i], "--random-interp");
+            const uint64_t from   = strtoull(argv[++i], NULL, 0);
+            const uint64_t to     = strtoull(argv[++i], NULL, 0);
+
+            return dynarec_run_random_programs(tcpu, from, to, interp);
         } else if (strcmp(argv[i], "--remap-thread") == 0) {
             harness_remap_thread = 1;
         } else if (strcmp(argv[i], "--link-epoch") == 0 && i + 1 < argc) {

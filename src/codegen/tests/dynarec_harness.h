@@ -197,6 +197,9 @@ int dynarec_run_validation_suite(void);
    validation cases) ends at, interpreter and recompiler, on a list of CPUs;
    cpu_filter NULL for all. Its output is compared between two builds. */
 int dynarec_run_timing_suite(const char *cpu_filter, const char *case_filter);
+/* Random programs, seeds from to to - 1: a line each, compared between two
+   builds as well (dynarec_random.h) */
+int dynarec_run_random_programs(const char *cpu, uint64_t from, uint64_t to, int interp);
 void dynarec_list_workloads(void);
 int dynarec_run_workload_by_name(const char *name, double iter_scale, int print_profile_csv);
 int dynarec_run_all_workloads(double iter_scale, int print_profile_csv);
