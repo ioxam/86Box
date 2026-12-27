@@ -19,7 +19,6 @@ From new profiles of upstream `2b487e162` plus S34 of 27 December 2026: 11 progr
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
 | S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | measured, no limit: Doom +24% fps, Quake III 0% | measured, no limit: Doom +28% fps, Quake III -0.8% | medium / medium | sent: [#10518](https://github.com/86Box/86Box/pull/10518) |
-| S38 | Voodoo: four drawing threads, but only while the card is behind | with no limit, Unreal waits for its two drawing threads in the heavy scenes. Four threads all the time (S37) slow Quake III down on the M6 and cost processor time where nobody waits | measured with the setting at four, no limit: Unreal +11% fps, Quake III -3%, 3DMark2000 -1 to -2% | the same: Unreal +16% fps, Quake III -2% (within the scatter), 3DMark2000 0 to -1% | medium / medium | open. Nothing to gain at normal speed on our two hosts; slower computers may gain there (not measured) |
 
 Jumps between blocks are still the largest single cost we could work on (M6 17-29%, 9950X3D 15-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
@@ -130,3 +129,4 @@ All our pull requests to the project, newest first; every one of them is merged.
 - 2026-12-27: S35 merged. New profiling round started.
 - 2026-12-27: S31 done again on both hosts. One new point, S38, measured with the existing setting (two runs each). Not added: less bookkeeping of the cycle count and flags inside compiled blocks, at most about +1 to +2.5% on the M6 and +4% on the 9950X3D (7-Zip there perhaps +5.5%), with a risk to the guest's timing.
 - 2026-12-27: S34 sent (#10518).
+- 2026-12-27: S38 dropped: extra switching logic that helps one game (Unreal), and only with no speed limit. The setting for four threads is there for those who want it.
