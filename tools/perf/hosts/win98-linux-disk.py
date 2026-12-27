@@ -45,6 +45,7 @@ w98.clone_vm(golden, folder)
 image = w98.partition(f'{folder}/hd1.vhd')
 w98.install_guest(image)
 tests, options = run.expand(sys.argv[2])
+run.without_demo(tests, options, False)
 windows_tests = [t for t in tests.split(',') if t != 'dos']
 if 'dos' in tests.split(','):
     dos.prepare(image, options.get('dos.tests', 'doom,quake').split(','))

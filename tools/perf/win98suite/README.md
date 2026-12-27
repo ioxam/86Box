@@ -1,8 +1,8 @@
 # Windows 98 suite
 
-Repeatable Windows 98 SE runs on a golden image, for the plan in
-`tools/perf/PLAN.md` (branch `bench/tools`): emulated machine ASUS P3B-F,
-Pentium II Deschutes, 256 MB, Voodoo3 3500 AGP, AWE64 Gold.
+Repeatable Windows 98 SE runs on a golden image (a prepared disk that is only ever
+copied): emulated machine ASUS P3B-F, Pentium II Deschutes, 256 MB, Voodoo3 3500 AGP,
+AWE64 Gold. It runs on a Mac; for Linux see `../hosts`.
 
 The guest and the host share nothing while the guest runs. The host writes
 `C:\BENCH\JOB.INI` into the run's disk copy before boot and reads
@@ -12,20 +12,29 @@ port, no network, no access to guest memory, no keys or clicks sent in.
 
 ## Start here: bench.py
 
+First fill in `../hosts/config.sh`, make the golden image (below) and two builds, here called `old` and `new`:
+
 ```
-python3 bench.py list                                  # tests, variants, presets, builds
-python3 bench.py run cpu                               # ~1 min: CPU work (integer, MMX, raytracing)
-python3 bench.py run quick                             # ~2 min: checking a change
-python3 bench.py run full --bin base --rounds 3        # final numbers for one build
-python3 bench.py compare quick                         # base vs integration, interleaved
-python3 bench.py compare full --builds base,integration,softfloat,pgo --rounds 2
-python3 bench.py run superpi:light,dos:doom+quake      # any tests, any variants
-python3 bench.py build perf/pgo --name pgo             # worktree wt/pgo + build/pgo
-python3 bench.py summary runs/<folder>
-python3 bench.py report runs/<compare folder> --builds base,integration   # Markdown tables
-python3 bench.py pgo integration       # profile-guided build/integration-pgo, trained on full + fpu (softfloat)
-python3 bench.py compare fpu --softfloat --builds base,softfloat   # the softfloat FPU
+../hosts/measure.sh mac anna ../hosts/build-mac.sh <worktree> new
+../hosts/measure.sh mac anna python3 bench.py compare quick --builds old,new --rounds 2    # taking turns, ~2 min a run
 ```
+
+Everything that starts 86Box goes through `../hosts/measure.sh` like this. More commands:
+
+```
+python3 bench.py list                                       # tests, variants, presets, builds
+python3 bench.py run cpu --bin new                          # ~1 min: CPU work (integer, MMX, raytracing)
+python3 bench.py run full --bin new --rounds 3              # final numbers for one build
+python3 bench.py run superpi:light,dos:doom+quake --bin new # any tests, any variants
+python3 bench.py compare fpu --softfloat --builds old,new --rounds 2    # the softfloat FPU
+python3 bench.py summary <folder>                           # one run, or a folder of runs
+python3 bench.py report <compare folder> --builds old,new   # Markdown tables
+python3 bench.py build <branch> --name new                  # makes the worktree too
+python3 bench.py pgo <name>                                 # profile-guided build <name>-pgo, trained on full + fpu
+```
+
+Results go to `$PERF_RUNS`; `run` and `compare` print the folder. `pgo` needs a worktree with the PGO option of the
+branch `perf/pgo` of this fork.
 
 Every benchmark has a `light` variant (the same kind of load, less repetition: for
 iterating) and a `full` one (the whole benchmark: for final numbers):
@@ -44,6 +53,9 @@ iterating) and a `full` one (the whole benchmark: for final numbers):
 | `sandra` | CPU, CPU multimedia | + memory, drives |
 | `winbench` | Business Graphics WinMark 99 | + High-End Graphics WinMark 99 |
 | `aida64` | stability test, 60 guest s: CPU, FPU, caches and memory at once | the same, 300 s |
+| `halflife` | tram ride, software renderer | the same |
+| `7zip` | LZMA benchmark, 256 KB dictionary | 2 MB dictionary |
+| `media` | two videos, MP3 for 20 s | the same, MP3 for 60 s |
 
 Presets, each one boot:
 
@@ -58,13 +70,13 @@ Presets, each one boot:
 
 The VM uses the recompiler's x87 (host doubles), 86Box's default. `--softfloat`
 (on `run`, `compare` or run.py) sets `fpu_softfloat = 1` in the run's config for
-86Box's softfloat x87, which is exact and much slower: the one the softfloat work
-(`fpu/softfloat`) speeds up. run.json records it as `fpu`, and summaries keep
+86Box's softfloat x87, which is exact and much slower. run.json records it as `fpu`, and summaries keep
 the two apart.
 
 `compare` runs the builds in turn (A B C A B C ...) and prints each result and
 each test window's speed for every build, with the difference from the first;
-differences inside the runs' spread are not marked. Unpaced, only wall time and
+differences inside the runs' spread are not marked, and with one run of a build
+none are: use `--rounds 2` or more. Unpaced, only wall time and
 speed % are host speed: the guest's own scores see emulated time (Quake III's fps
 even drops when the host runs ahead of the Voodoo threads), so a difference there
 is marked "changed" (the guest behaved differently), not better or worse.
@@ -72,19 +84,47 @@ is marked "changed" (the guest behaved differently), not better or worse.
 ## Requirements
 
 86Box built with `-D AUTOMATION=ON`, mtools (`brew install mtools`), the 86Box
-ROM set (`BENCH_ROMS`, default `~/Library/Application Support/86Box/roms`), an
-installed Windows 98 VM folder (`86box.cfg`, `hd1.vhd`, `nvr/`) with AutoIt
-3.2.12.1 and the test programs. `--bin base` or `--bin integration` means
-`$BENCH_BUILDS/<name>/src/86Box.app` (default: `build/` beside the worktrees);
-bench.py takes the golden image from `$BENCH_GOLDEN` (default: `golden/win98-v2`
-there). `source ../hosts/load.sh` sets all three from `../hosts/config.sh`.
+ROM set, and an installed Windows 98 machine with the programs below.
+
+The scripts read `../hosts/config.sh` by themselves: ROMs, builds (`--bin new` means
+`$PERF_BUILDS/new/src/86Box.app`), golden image, results, worktrees. A variable set
+by hand goes first: `BENCH_ROMS`, `BENCH_BUILDS`, `BENCH_GOLDEN`, `BENCH_RUNS`,
+`BENCH_REPO`, `BENCH_TREES`, `BENCH_SOCKETS` (a short path). Without config.sh
+everything is looked for five folders above this one, and results go to `runs/` here.
 `BENCH_TEMPLATE=<file>` takes the machine's settings from another file than
 `86box.cfg.template`, for example with another video card.
+
+### What must be on the disk
+
+We can't pass on our disk: the programs belong to others. Install your own Windows 98 SE on the machine of
+`86box.cfg.template`, with the drivers of the Voodoo3 and the AWE64. The machine's folder needs `86box.cfg`, `nvr/` and `hd1.vhd`,
+a VHD of fixed size, 63 sectors, 16 heads, 16644 cylinders (8 GB), with FAT32 in its first partition. Only the
+programs of the tests you run are needed, in exactly these folders and versions: the tests click their way through the windows.
+
+| Program | Folder in the guest | Test |
+|---|---|---|
+| AutoIt 3.2.12.1, opens `.au3` files | any | all |
+| PhilsComputerLab's DOS Benchmark Pack | `C:\dosbench` | `dos`, also `../doscpus` |
+| Super PI 1.1e | `C:\Program Files\SUPER_PI` | `superpi` |
+| Prime95 24.14 | `C:\Program Files\Prime95` | `prime95` |
+| Cinebench 2000 | `C:\Program Files\Cinebench 2000` | `cinebench` |
+| Quake III Arena 1.32 | `C:\Program Files\Quake III Arena` | `q3` |
+| Unreal 226 | `C:\Program Files\Unreal` | `unreal` |
+| 3DMark 99 Max Pro | `C:\Program Files\3DMark 99 Max` | `3dmark99` |
+| 3DMark2000 Pro | `C:\Program Files\MadOnion.com\3DMark2000` | `3dmark2000` |
+| Final Reality 1.01 | `C:\Program Files\Final Reality` | `finalreality` |
+| SiSoft Sandra 2001 Professional | `C:\Program Files\SiSoftware\SiSoft Sandra 2001 Professional` | `sandra` |
+| WinBench 99 1.0 | `C:\Program Files\ZDBENCH` | `winbench` |
+| AIDA64 Extreme 5.99 | `C:\Program Files\aida64extreme599` | `aida64` |
+| Half-Life 1.1.0.8 | `C:\Program Files\Sierra\Half-Life` | `halflife` (needs a demo, see below), `media` (its videos) |
+| 7-Zip 9.20 | `C:\Program Files\7-Zip` | `7zip` |
+| Winamp 2.76, with its `demo.mp3` | `C:\Program Files\Winamp` | `media`, background audio |
+| Windows Media Player (`mplayer2.exe`) | `C:\Program Files\Windows Media Player` | `media` |
 
 ## Golden image
 
 ```
-python3 golden.py <installed VM folder> <golden folder>
+python3 golden.py <installed VM folder> <golden folder> --bin <build>
 ```
 
 Clones the VM (the source is never changed), copies `guest/` to `C:\BENCH`
@@ -105,8 +145,8 @@ A golden folder is never rebuilt in place. Never boot a golden image directly.
 ## Runs
 
 ```
-python3 run.py <golden folder> <test> [--bin integration] [--mode paced|unpaced]
-               [--opt q3.demo=four] [--mhz 450] [--out runs] [--keep-disk]
+python3 run.py <golden folder> <test> --bin new [--mode paced|unpaced]
+               [--opt q3.demo=four] [--mhz 450] [--out <folder>] [--keep-disk]
 ```
 
 - `paced`: real time, as a user runs it; the speed trace (86Box's speed every
@@ -115,14 +155,15 @@ python3 run.py <golden folder> <test> [--bin integration] [--mode paced|unpaced]
   (emulated ms over wall ms, sampled every 0.25 s) is the host's headroom. For
   comparing builds.
 - `--mhz`: 350, 400 or 450 on any build; 500 to 1200 in 50 MHz steps on a build
-  with `perf/deschutes-ladder` (overclocked Deschutes entries). The run stops
-  if 86Box runs another speed than asked.
+  with such entries added to the Pentium II Deschutes in `src/cpu/cpu_table.c`
+  (86Box has none). The run stops if 86Box runs another speed than asked.
 
 Each run folder has `run.json` (scores, every guest step in emulated time, speed
 over each test's begin..end window: its wall time interpolated at both ends,
 emulated over wall as `speed %`, and the spread of the 0.25 s samples, build commit, golden SHA-256, host), the
 runner's `results/`, a frame every 5 emulated seconds in `frames/`, and the
 sound streams in `audio/` only with `--audio` (about 2 GB per hour of run). The disk copy is deleted unless `--keep-disk`.
+`run.json` and the golden image's `manifest.json` hold paths of your computer: don't publish them as they are.
 
 Guest step times come from the guest clock. With time sync on, 86Box sets the
 RTC from the host clock whenever emulation resumes (`src/runctl.c`), so a run is
@@ -155,13 +196,28 @@ typing during a run can still disturb it.
 | `sandra` | SiSoft Sandra 2001 Pro batch report (`sandra /r`), `[sandra] modules=CPUBench,CPUMMBench,MemBench` (also `DriveBench`, `VideoBench`, `CDROMBench`) | this machine's line of each module (`sandra_cpu_dhrystone_alu`, `sandra_cpu_whetstone_fpu`, `sandra_memory_int_alu_ram_bandwidth`, ...) and the breakdowns, `sandra_ms`; `SANDRA.TXT` (parsed by `scores.parse_sandra`) |
 | `winbench` | WinBench 99 1.0 batch mode (`ZDBUI32 /auto=<.zdr>`), `[winbench] tests=business` or groups `business,highend,cpu,fpu,disk`; clicks through its System Configuration Problem wizard (the taskbar is always on top). Only the Graphics WinMarks are in the presets: Windows GDI drawing through the Voodoo3's 2D engine, which nothing else covers. CPUmark 99 (~6 emulated min) and FPU WinMark repeat the CPU and FPU tests; Disk WinMark measures the host's file cache | `winbench_business_graphics_winmark_99`, `winbench_high_end_graphics_winmark_99`, the High-End applications (`winbench_he_photoshop_4_0`, ...), `winbench_ms`; `WINBENCH.TXT` (its text exports, parsed by `scores.parse_winbench`) |
 | `aida64` | AIDA64 Extreme 5.99's System Stability Test for a fixed guest time (`aida64.seconds`, `aida64.stress=cpu,fpu,cache,memory`). AIDA64 checks its own results. No score: the measure is the speed over the window, as `aida64 speed %` | `aida64_stress` (ok or failed), AIDA64.TXT |
-| `halflife` | Half-Life 1.1.0.8 timedemo of the tram ride (guest/ASSETS/HLBENCH.DEM, recorded here), software renderer, 640x480 | `halflife_fps`; `HLCONSOL.LOG` |
+| `halflife` | Half-Life 1.1.0.8 timedemo of the tram ride (your own recording, see below), software renderer, 640x480 | `halflife_fps`; `HLCONSOL.LOG` |
 | `7zip` | 7-Zip 9.20's benchmark, one thread | `7zip_mips`, `7zip_compress_mips`, `7zip_decompress_mips`; `7ZIP.TXT` |
 | `media` | Half-Life's sierra.avi and valve.avi in Media Player, then Winamp's demo.mp3; `--opt media.play=midi`: a MIDI file (`media.midi`, `media.midi_s`) on the sound card's synthesizer | none: the speed over `media_video`, `media_mp3`, `media_midi` |
 | `dos` | real DOS before Windows (see below), `[dos] tests=doom,quake` or `dos:doom+quake` | `dos_<test>_fps`; `<TEST>.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |
 | `prep` | the golden image's one-time settings (golden.py only) | `prep=done` |
+
+### Half-Life's demo
+
+It is not in git: the file very probably holds a hash of the game's CD key, so everyone records their own and
+**must not publish it**.
+
+```
+../hosts/measure.sh mac anna python3 bench.py run halflife --bin new --opt halflife.record=c0a0
+mkdir -p guest/ASSETS; cp <run folder>/results/HLBENCH.DEM guest/ASSETS/      # git ignores it there
+```
+
+From then on every run gets it. Without it the presets leave `halflife` out and say so. Speeds are comparable only between
+runs of the same recording.
+
+### Adding a test
 
 A new test is `guest/TESTS/<NAME>.AU3` with a `Test<Name>()` function, plus an
 `#include` and a `Case` in `RunTest` in `guest/RUNNER.AU3`. run.py copies `guest/` from the
@@ -197,16 +253,16 @@ For programs that only show their score, a test brackets the score screen with
 `show <name>` / `hide <name>` steps (held for over two frame intervals; frames are
 recorded every 5 emulated seconds, `--frame-ms`). After the run `scores.py` reads
 the last frame in each window with `ocr.swift` (macOS Vision; built into
-`build/tools/ocr` on first use) and `scores.PARSERS[name]` turns the text into
+`$PERF_BUILDS/tools/ocr` on first use) and `scores.PARSERS[name]` turns the text into
 results. `run.json` keeps the text; `python3 scores.py <run>` rereads a run.
 
 ## Summaries
 
 ```
-python3 summarize.py runs/<folder>/*
+python3 bench.py summary <folder>
 ```
 
-Groups runs by test, build, mode and clock and prints each numeric result and
+Takes one run or a folder of runs, groups them by test, build, mode and clock and prints each numeric result and
 each test window's speed as mean, min, max and coefficient of variation.
 
 ## AutoIt 3.2.12.1 on Windows 98: what bit us
@@ -230,9 +286,9 @@ Quake III `demo four`, Pentium II 450:
 
 | Build | Mode | fps (guest) | Speed in the demo | Run |
 |---|---|---|---|---|
-| integration | paced | 58.0 / 58.1 | 100% throughout | 86 emulated s in 87 s |
-| base | unpaced | 46.5 / 47.1 | median 237-242% | 92-96 emulated s in 31-33 s |
-| integration | unpaced | 46.4 / 46.9 | median 237-238% | 92 emulated s in 31 s |
+| new | paced | 58.0 / 58.1 | 100% throughout | 86 emulated s in 87 s |
+| old | unpaced | 46.5 / 47.1 | median 237-242% | 92-96 emulated s in 31-33 s |
+| new | unpaced | 46.4 / 46.9 | median 237-238% | 92 emulated s in 31 s |
 
 Unpaced, the guest's own score drops from 58 to 47 fps: the Voodoo3 renders on
 host threads that run on wall time, so when the emulated CPU runs ahead of real
@@ -242,6 +298,6 @@ only comparable between runs of the same mode.
 ### Background audio (`--opt bgaudio.wav=1`)
 Winamp 2.76 (in the golden image) plays a generated 10-minute 44.1 kHz stereo WAV (`.bg.wav`, made once by
 `run.bg_wav()`, copied to `C:\BENCH\BG.WAV`) minimized and on repeat from after the settle to the end of the job,
-through the SB AWE64. Like the Mac mini M6 review's Cinebench + Winamp check: in a paced run, any 0.25 s window below
-100% speed is where sound would drop out. Example:
-`python3 bench.py compare cinebench:light --builds X --mhz 600 --mode paced --opt bgaudio.wav=1`.
+through the SB AWE64. Use it in a paced run, for example with Cinebench: a 0.25 s window below 100% speed is where the
+sound can drop out. `../debug/sound-gaps.py` finds the gaps themselves. Example:
+`python3 bench.py compare cinebench:light --builds old,new --rounds 2 --mode paced --opt bgaudio.wav=1`.

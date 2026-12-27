@@ -17,7 +17,7 @@ import sys
 
 import w98
 
-TOOL = os.path.join(w98.WORKSPACE, 'build', 'tools', 'ocr')
+TOOL = os.path.join(w98.BUILDS, 'tools', 'ocr')
 SOURCE = os.path.join(w98.HERE, 'ocr.swift')
 
 

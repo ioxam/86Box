@@ -1,7 +1,8 @@
 ; halflife: Half-Life 1.1.0.8 timedemo with the software renderer (3D drawn by the
 ; CPU; q3 and unreal draw through the Voodoo3).
 ;   [halflife] demo=hlbench  size=640x480  timeout_s=900  args=<extra>
-; The demo is guest/ASSETS/HLBENCH.DEM, put in valve\ by the host. The score is the
+; The demo is guest/ASSETS/HLBENCH.DEM (your own recording, not in git, see the
+; README), put in valve\ by the host. The score is the
 ; console's line "<frames> frames <seconds> seconds <fps> fps" in qconsole.log.
 ; To make the demo: record=<map>, record_frames=<frames, default 1000>;
 ; valve\HLBENCH.DEM then comes back in RESULTS.

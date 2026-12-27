@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the golden image from an installed Windows 98 VM folder.
 
-    golden.py <source VM folder> <new golden folder> [--bin base|integration|<86Box>]
+    golden.py <source VM folder> <new golden folder> --bin <build or path of 86Box>
 
 1. APFS-clones the source disk and NVRAM (the source is never changed).
 2. Copies the runner to C:\\BENCH, starts it from the StartUp folder, and writes
@@ -100,7 +100,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('source')
     ap.add_argument('out')
-    ap.add_argument('--bin', default='integration')
+    ap.add_argument('--bin', required=True, help='name of a build, or the path of 86Box')
     ap.add_argument('--timeout-s', type=int, default=600, help='emulated seconds for the prep boot')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)

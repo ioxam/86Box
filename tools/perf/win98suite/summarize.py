@@ -2,14 +2,25 @@
 """Summarize run.py runs: per test/build/mode/clock, each numeric result and the
 host speed over each test window, as mean, min, max and coefficient of variation.
 
-    python3 summarize.py runs/2026*            # run folders (or their run.json)
-    python3 summarize.py --json runs/2026*     # the same as JSON
+    python3 summarize.py <folder>              # one run, or a folder of runs (bench.py makes one)
+    python3 summarize.py --json <folder> ...   # the same as JSON
 """
 import argparse
 import json
 import os
 import statistics
 import sys
+
+
+def folders(paths):
+    """A folder of runs stands for the runs in it."""
+    out = []
+    for p in paths:
+        if os.path.isdir(p) and not os.path.exists(os.path.join(p, 'run.json')):
+            out += [os.path.join(p, d) for d in sorted(os.listdir(p))]
+        else:
+            out.append(p)
+    return out
 
 
 def load(paths):
@@ -76,7 +87,9 @@ def main():
     ap.add_argument('runs', nargs='+')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
-    out = summarize(load(args.runs))
+    out = summarize(load(folders(args.runs)))
+    if not out:
+        sys.exit(f'no run.json in {" ".join(args.runs)}')
     if args.json:
         json.dump(out, sys.stdout, indent=1)
         return

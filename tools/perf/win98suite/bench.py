@@ -2,17 +2,17 @@
 """The Windows 98 suite in one command.
 
     bench.py list                          tests, their light/full variants, presets, builds
-    bench.py run quick                     one run of a preset or tests on a build
-    bench.py run full --bin base --rounds 3
-    bench.py run superpi:light,dos:doom+quake
-    bench.py compare quick                 builds interleaved (A B C A B C ...), then a
-    bench.py compare full --builds base,integration,pgo --rounds 2   table against the first
-    bench.py build perf/pgo --name pgo     worktree wt/<name> + Optimized build/<name>
-    bench.py pgo integration               profile-guided build/<ref>-pgo: instrumented build,
+    bench.py run quick --bin new           one run of a preset or tests on a build
+    bench.py run full --bin new --rounds 3
+    bench.py run superpi:light,dos:doom+quake --bin new
+    bench.py compare quick --builds old,new --rounds 2    builds in turn (A B A B ...), then a
+                                           table against the first
+    bench.py build <branch> --name new     worktree and Optimized build of that name
+    bench.py pgo <name>                    profile-guided build <name>-pgo: instrumented build,
                                            training runs (full preset, then fpu on the
                                            softfloat FPU), merged profile, build
-    bench.py summary runs/<folder>         mean/min/max/cv of the runs in a folder
-    bench.py report runs/<compare folder> --builds base,integration   Markdown tables
+    bench.py summary <folder>              mean/min/max/cv of the runs in a folder
+    bench.py report <compare folder> --builds old,new     Markdown tables
 
 Presets (run.py PRESETS): quick (one short test per kind of load, ~2 min a run
 unpaced: for checking a change while iterating), light (every benchmark, light
@@ -20,8 +20,8 @@ variant), full (every benchmark, full variant: for final numbers), fpu (the
 FPU-heavy tests; with --softfloat, 86Box's softfloat FPU instead of the
 recompiler's). Runs are
 unpaced unless --mode paced: host speed is emulated time over wall time, which is
-what an A/B of builds needs. The golden image is ../../../../../golden/win98-v2
-(v1 plus WinBench 99) unless --golden.
+what an A/B of builds needs. Builds, the golden image and results are where
+../hosts/config.sh says.
 """
 import argparse
 import datetime
@@ -33,9 +33,7 @@ import run as runmod
 import summarize
 import w98
 
-GOLDEN = os.environ.get('BENCH_GOLDEN', os.path.join(w98.WORKSPACE, 'golden', 'win98-v2'))
-BUILD = os.environ.get('BENCH_BUILDS', os.path.join(w98.WORKSPACE, 'build'))
-REPO = os.path.join(w98.WORKSPACE, '86Box')
+GOLDEN, BUILD, REPO = w98.GOLDEN, w98.BUILDS, w98.REPO
 
 # Results where a bigger number is better; the rest (times) smaller is better.
 HIGHER = ('fps', 'speed %', '3dm', 'sandra_', 'fr_', 'cb_', 'kpolys', 'mpixels', 'mbytes', 'winbench_')
@@ -50,8 +48,15 @@ TIMEOUT = {'quick': 1200, 'light': 3000, 'full': 7200, 'fpu': 4000}
 
 
 def builds():
-    return sorted(d for d in os.listdir(BUILD)
+    return sorted(d for d in (os.listdir(BUILD) if os.path.isdir(BUILD) else [])
                   if os.path.exists(os.path.join(BUILD, d, 'src', '86Box.app', 'Contents', 'MacOS', '86Box')))
+
+
+def need(names):
+    """Stops if one of these is neither a build nor the path of an 86Box."""
+    missing = [b for b in names if b not in builds() and not (os.sep in b and os.path.exists(b))]
+    if missing:
+        sys.exit(f'no build {", ".join(missing)} in {BUILD}; there: {", ".join(builds()) or "none"} (../hosts/build-mac.sh makes one)')
 
 
 def run_once(args, test, build, out):
@@ -66,7 +71,7 @@ def run_once(args, test, build, out):
     r = subprocess.run(cmd, capture_output=True, text=True)
     lines = r.stdout.strip().splitlines()
     status = next((l for l in lines if l.startswith(('OK', 'FAILED'))), 'FAILED (no status)')
-    print(f'  {t:%H:%M:%S} {build:14} {status}', flush=True)
+    print(f'  {t:%H:%M:%S} {build:14} {status}', *[l for l in lines if l.startswith('NOTE')], sep='\n    ', flush=True)
     if r.returncode != 0 and r.stderr.strip():
         print('    ' + r.stderr.strip().splitlines()[-1], flush=True)
     return r.returncode == 0
@@ -74,12 +79,12 @@ def run_once(args, test, build, out):
 
 def out_dir(args, kind):
     return os.path.abspath(args.out or os.path.join(
-        w98.HERE, 'runs', f'{kind}-{args.test.replace(",", "+").replace(":", "-")}-'
+        w98.RUNS, f'{kind}-{args.test.replace(",", "+").replace(":", "-")}-'
         + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
 
 
-def better_or_worse(k, d, cv, mode):
-    if abs(d) < max(cv, 0.5):
+def better_or_worse(k, d, cv, mode, runs):
+    if runs < 2 or abs(d) < max(cv, 0.5):                   # one run has no spread to judge a difference by
         return ''
     higher = any(h in k for h in HIGHER) and not any(h in k for h in LOWER)
     if mode == 'unpaced' and not any(h in k for h in HOST):
@@ -111,7 +116,7 @@ def table(out, names, mode):
             b = by[n]['metrics'].get(k)
             if a and b and a['mean']:
                 d = 100 * (b['mean'] - a['mean']) / a['mean']
-                mark = better_or_worse(k, d, max(a['cv_pct'], b['cv_pct']), mode)
+                mark = better_or_worse(k, d, max(a['cv_pct'], b['cv_pct']), mode, min(a['n'], b['n']))
                 diffs.append(f'{d:+7.2f}% {mark[:7]:7}')
             else:
                 diffs.append(f'{"":>15}')
@@ -119,6 +124,8 @@ def table(out, names, mode):
     for n in have:
         for p in by[n]['failed']:
             print(f'  FAILED {n}: {p}')
+    if len(have) > 1 and any(by[n]['ok'] < 2 for n in have):
+        print('\n  One run of a build: no better or worse. Use --rounds 2 or more.')
     print(f'\n  runs: {out}')
 
 
@@ -174,12 +181,13 @@ def cmd_list(args):
     print('\nPresets:')
     for p, d in runmod.PRESETS.items():
         print(f'  {p:8} {d["test"]}')
-    print('\nBuilds (build/<name>):')
-    for b in builds():
+    print(f'\nBuilds ({BUILD}):')
+    for b in builds() or ['none yet: ../hosts/build-mac.sh makes one']:
         print(f'  {b}')
 
 
 def cmd_run(args):
+    need([args.bin])
     out = out_dir(args, 'run')
     os.makedirs(out, exist_ok=True)
     print(f'{args.test} on {args.bin}, {args.rounds} round(s), {args.mode} -> {out}')
@@ -190,9 +198,7 @@ def cmd_run(args):
 
 def cmd_compare(args):
     names = args.builds.split(',')
-    missing = [b for b in names if b not in builds()]
-    if missing:
-        sys.exit(f'no build for {missing}: have {builds()} (bench.py build <ref> --name <name>)')
+    need(names)
     out = out_dir(args, 'compare')
     os.makedirs(out, exist_ok=True)
     print(f'{args.test}: {", ".join(names)}, {args.rounds} round(s), {args.mode} -> {out}')
@@ -205,7 +211,7 @@ def cmd_compare(args):
 
 def cmd_build(args):
     name = args.name or args.ref.split('/')[-1]
-    wt = os.path.join(w98.WORKSPACE, 'wt', name)
+    wt = os.path.join(w98.TREES, name)
     bd = os.path.join(BUILD, name)
     if not os.path.isdir(wt):
         ref = args.ref if subprocess.run(['git', '-C', REPO, 'rev-parse', '--verify', '-q', args.ref],
@@ -230,7 +236,7 @@ def cmd_pgo(args):
     """Profile-guided build of an existing worktree wt/<name> (its CMake needs the
     PGO option of perf/pgo): build/<name>-pgogen instrumented, the training preset
     on it (each 86Box writes a raw profile), llvm-profdata merge, build/<name>-pgo."""
-    src = os.path.join(w98.WORKSPACE, 'wt', args.name)
+    src = os.path.join(w98.TREES, args.name)
     out = args.build or f'{args.name}-pgo'
     gen, use = os.path.join(BUILD, f'{args.name}-pgogen'), os.path.join(BUILD, out)
     prof = os.path.join(BUILD, f'{out}-profile')
@@ -243,7 +249,7 @@ def cmd_pgo(args):
     os.environ['LLVM_PROFILE_FILE'] = os.path.join(prof, '%p.profraw')
     print(f'training: {args.train}' + (f' and {args.train_softfloat} (softfloat)' if args.train_softfloat else '')
           + f' on {args.name}-pgogen ({args.rounds} round(s))')
-    train_dir = os.path.join(w98.HERE, 'runs', f'pgo-train-{args.name}-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    train_dir = os.path.join(w98.RUNS, f'pgo-train-{args.name}-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     os.makedirs(train_dir, exist_ok=True)
     args.mode, args.mhz, args.timeout_s, args.opt = 'unpaced', 450, None, []
     for _ in range(args.rounds):
@@ -283,11 +289,11 @@ def main():
 
     p = sub.add_parser('run')
     common(p)
-    p.add_argument('--bin', default='integration')
+    p.add_argument('--bin', required=True, help='name of a build, or the path of 86Box')
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser('compare')
     common(p)
-    p.add_argument('--builds', default='base,integration', help='build names, the first is the reference')
+    p.add_argument('--builds', required=True, help='for example old,new; the first is the reference')
     p.set_defaults(fn=cmd_compare)
     p = sub.add_parser('build')
     p.add_argument('ref', help='branch, tag or commit (origin/<ref> when not local)')
@@ -295,7 +301,7 @@ def main():
     p.add_argument('cmake', nargs='*', help='extra cmake -D options, after --')
     p.set_defaults(fn=cmd_build)
     p = sub.add_parser('pgo')
-    p.add_argument('name', help='a worktree wt/<name> with the PGO option, e.g. integration')
+    p.add_argument('name', help='a worktree in $PERF_TREES that has the PGO option of branch perf/pgo')
     # Train on every benchmark and on the softfloat FPU: a profile from light alone
     # slowed softfloat by ~6% against no profile (its code went unprofiled).
     p.add_argument('--train', default='full', help='preset or tests to train on (default full)')
@@ -308,7 +314,7 @@ def main():
     p.set_defaults(fn=cmd_pgo)
     p = sub.add_parser('report')
     p.add_argument('dirs', nargs='+', help='run folders (compare-...)')
-    p.add_argument('--builds', default='base,integration', help='the first is the reference')
+    p.add_argument('--builds', required=True, help='for example old,new; the first is the reference')
     p.set_defaults(fn=cmd_report)
     p = sub.add_parser('summary')
     p.add_argument('runs', nargs='+')

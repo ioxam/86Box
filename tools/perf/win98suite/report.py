@@ -24,17 +24,16 @@ import subprocess
 import sys
 
 import summarize
+import w98
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
-WORKSPACE = os.path.normpath(os.path.join(REPO, '..', '..'))
 
 
 def commit(build, measured):
     """The commit a build's runs were made from (run.json build.commit), with its
     subject; else its worktree's (wt/<name>, or wt/<name> for a PGO build
     <name>-pgo, <name>-pgofull, ...) for a build without runs."""
-    wt = os.path.join(WORKSPACE, 'wt', re.sub(r'-pgo\w*$', '', build))
+    wt = os.path.join(w98.TREES, re.sub(r'-pgo\w*$', '', build))
     rev = measured.get(build, 'HEAD')
     r = subprocess.run(['git', '-C', wt, 'log', '-1', '--format=%h %s', rev], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else rev

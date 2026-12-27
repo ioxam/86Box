@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One run of one test on the golden image.
 
-    run.py <golden folder> <test> [--bin base|integration|<86Box>] [--mode paced|unpaced]
-           [--opt q3.demo=four ...] [--out runs] [--tag name] [--mhz 450]
+    run.py <golden folder> <test> --bin <build or path of 86Box> [--mode paced|unpaced]
+           [--opt q3.demo=four ...] [--out <folder>] [--tag name] [--mhz 450]
 
 The run gets an APFS clone of the golden disk and NVRAM with C:\\BENCH\\JOB.INI
 written in, boots with the window shown, and the guest runner does the rest and
@@ -30,10 +30,9 @@ import dos
 import scores
 import w98
 
-# Deschutes multipliers on the P3B-F's 100 MHz bus, by MHz (cpu_table.c entries).
-# Pentium II Deschutes on the P3B-F's 100 MHz bus: MHz -> multiplier. 500 and up are
-# (multiplier up to 12.0) the overclocked entries of perf/deschutes-ladder; other builds don't have them.
-CLOCKS = {m: f'{m / 100:g}' for m in range(350, 1201, 50)}  # 350..450 stock; 500..1200 the ladder
+# Pentium II Deschutes on the P3B-F's 100 MHz bus: MHz -> multiplier. 86Box has 350, 400 and 450.
+# 500 and up need a build with such entries added to that CPU in cpu_table.c.
+CLOCKS = {m: f'{m / 100:g}' for m in range(350, 1201, 50)}
 
 # Each test's light and full variants ("<test>:light", "<test>:full"): the options
 # they set. light keeps the kind of load and drops repetition, for iterating; full
@@ -114,6 +113,18 @@ def expand(spec):
             opts.update(VARIANTS[name][variant])
         tests.append(name)
     return ','.join(tests), opts
+
+
+def without_demo(tests, opts, preset):
+    """Half-Life needs a demo that everyone records on their own (README): without one a preset
+    leaves the test out, and anything else stops. Returns the tests."""
+    names = tests.split(',')
+    if 'halflife' not in names or os.path.exists(w98.DEMO) or 'halflife.record' in opts or 'halflife.demo' in opts:
+        return tests
+    if not preset:
+        sys.exit(f'halflife has no demo: record {w98.DEMO} first, see "Half-Life\'s demo" in the README')
+    print('NOTE: halflife left out, it has no demo yet (see the README)')
+    return ','.join(n for n in names if n != 'halflife')
 
 
 def watch(a, mode, timeout_ms):
@@ -210,13 +221,13 @@ def main():
     ap.add_argument('golden')
     ap.add_argument('test', help='a test or tests separated by commas, each as <test> or <test>:light|full, '
                     'or a preset: ' + ', '.join(PRESETS))
-    ap.add_argument('--bin', default='integration')
+    ap.add_argument('--bin', required=True, help='name of a build, or the path of 86Box')
     ap.add_argument('--mode', choices=['paced', 'unpaced'], default='paced')
     ap.add_argument('--opt', action='append', default=[], help='section.key=value for JOB.INI')
     ap.add_argument('--settle-s', type=int, default=None, help='default 20, or the preset\'s')
     ap.add_argument('--mhz', type=int, default=450, choices=sorted(CLOCKS))
     ap.add_argument('--timeout-s', type=int, default=1800, help='emulated seconds before giving up')
-    ap.add_argument('--out', default=os.path.join(w98.HERE, 'runs'))
+    ap.add_argument('--out', default=w98.RUNS)
     ap.add_argument('--tag', default='')
     ap.add_argument('--keep-disk', action='store_true', help="keep the run's disk copy")
     ap.add_argument('--audio', action='store_true',
@@ -233,6 +244,7 @@ def main():
     name = args.test.replace(',', '+').replace(':', '-')
     tests, variant_opts = expand(preset.get('test', args.test))
     opts = {**variant_opts, **dict(o.split('=', 1) for o in args.opt)}
+    tests = without_demo(tests, opts, bool(preset))
     if args.settle_s is None:
         args.settle_s = preset.get('settle_s', 20)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')

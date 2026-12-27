@@ -8,13 +8,26 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUEST = os.path.join(HERE, 'guest')
-# The folder that holds build/, golden/ and wt/ (this file is in wt/<name>/tools/perf/win98suite).
+# The settings of ../hosts/config.sh, if it is there
+HOSTS = os.path.join(HERE, '../hosts')
+if 'PERF_HOSTS' not in os.environ and (os.path.exists(f'{HOSTS}/config.sh') or 'PERF_CONFIG' in os.environ):
+    sys.path.insert(0, HOSTS)
+    import config                                           # noqa: F401  puts the settings into os.environ
+# Without settings: the folder that holds 86Box/, build/, golden/ and wt/, if this file is in wt/<name>/tools/perf/win98suite.
 WORKSPACE = os.path.abspath(os.path.join(HERE, '../../../../..'))
+GOLDEN = os.environ.get('BENCH_GOLDEN', os.path.join(WORKSPACE, 'golden', 'win98-v2'))
+BUILDS = os.environ.get('BENCH_BUILDS', os.path.join(WORKSPACE, 'build'))
+RUNS = os.environ.get('BENCH_RUNS', os.path.join(HERE, 'runs'))
+REPO = os.environ.get('BENCH_REPO', os.path.join(WORKSPACE, '86Box'))
+TREES = os.environ.get('BENCH_TREES', os.path.join(WORKSPACE, 'wt'))
+SOCKETS = os.environ.get('BENCH_SOCKETS', os.path.join(WORKSPACE, '.sock'))
 ROMS = os.environ.get('BENCH_ROMS', os.path.expanduser('~/Library/Application Support/86Box/roms'))
+DEMO = os.path.join(GUEST, 'ASSETS', 'HLBENCH.DEM')         # Half-Life's demo: everyone records their own, see the README
 STARTUP = '::/WINDOWS/Start Menu/Programs/StartUp'
 
 
@@ -53,10 +66,9 @@ def start_86box(binary, vmdir, hold=True, seed=None, log='86box.log'):
     time has passed yet)."""
     vmdir = os.path.abspath(vmdir)
     # A UNIX socket path has at most 104 bytes on macOS and run folders are deeper
-    # than that, so sockets live in a short folder of the workspace (BENCH_SOCKETS).
-    sockdir = os.environ.get('BENCH_SOCKETS', os.path.join(WORKSPACE, '.sock'))
-    os.makedirs(sockdir, mode=0o700, exist_ok=True)
-    sock = os.path.join(sockdir, f'{os.getpid()}-{hashlib.sha1(vmdir.encode()).hexdigest()[:8]}.sock')
+    # than that, so sockets live in a short folder of their own (BENCH_SOCKETS).
+    os.makedirs(SOCKETS, mode=0o700, exist_ok=True)
+    sock = os.path.join(SOCKETS, f'{os.getpid()}-{hashlib.sha1(vmdir.encode()).hexdigest()[:8]}.sock')
     if len(sock.encode()) > 103:
         raise RuntimeError(f'socket path over 103 bytes: {sock}; set BENCH_SOCKETS to a shorter folder')
     if os.path.exists(sock):
@@ -185,9 +197,8 @@ def install_guest(img):
     for name in sorted(os.listdir(os.path.join(GUEST, 'TESTS'))):
         put_file(img, os.path.join(GUEST, 'TESTS', name), f'::/BENCH/TESTS/{name}')
     put_file(img, os.path.join(GUEST, 'BENCH.AU3'), f'{STARTUP}/BENCH.AU3')
-    demo = os.path.join(GUEST, 'ASSETS', 'HLBENCH.DEM')
-    if os.path.exists(demo):
-        with open(demo, 'rb') as f:
+    if os.path.exists(DEMO):
+        with open(DEMO, 'rb') as f:
             put_bytes(img, f.read(), '::/Program Files/Sierra/Half-Life/valve/HLBENCH.DEM')
 
 
@@ -314,12 +325,11 @@ def host_info():
     def sh(*a):
         return subprocess.run(a, capture_output=True, text=True).stdout.strip()
     return {'cpu': sh('sysctl', '-n', 'machdep.cpu.brand_string'), 'macos': sh('sw_vers', '-productVersion'),
-            'macos_build': sh('sw_vers', '-buildVersion'), 'host': sh('hostname', '-s')}
+            'macos_build': sh('sw_vers', '-buildVersion')}
 
 
 def resolve_binary(name_or_path):
-    """'base' or 'integration' -> build/<name>/src/86Box.app/Contents/MacOS/86Box; else a path."""
+    """The name of a build -> <builds>/<name>/src/86Box.app/Contents/MacOS/86Box; else a path."""
     if os.path.sep in name_or_path or os.path.exists(name_or_path):
         return os.path.abspath(name_or_path)
-    root = os.environ.get('BENCH_BUILDS', os.path.join(WORKSPACE, 'build'))
-    return os.path.join(root, name_or_path, 'src/86Box.app/Contents/MacOS/86Box')
+    return os.path.join(BUILDS, name_or_path, 'src/86Box.app/Contents/MacOS/86Box')
