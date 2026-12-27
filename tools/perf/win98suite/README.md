@@ -75,7 +75,11 @@ is marked "changed" (the guest behaved differently), not better or worse.
 ROM set (`BENCH_ROMS`, default `~/Library/Application Support/86Box/roms`), an
 installed Windows 98 VM folder (`86box.cfg`, `hd1.vhd`, `nvr/`) with AutoIt
 3.2.12.1 and the test programs. `--bin base` or `--bin integration` means
-`$BENCH_BUILDS/<name>/src/86Box.app` (default: `build/` beside the worktrees).
+`$BENCH_BUILDS/<name>/src/86Box.app` (default: `build/` beside the worktrees);
+bench.py takes the golden image from `$BENCH_GOLDEN` (default: `golden/win98-v2`
+there). `source ../hosts/load.sh` sets all three from `../hosts/config.sh`.
+`BENCH_TEMPLATE=<file>` takes the machine's settings from another file than
+`86box.cfg.template`, for example with another video card.
 
 ## Golden image
 
@@ -153,7 +157,7 @@ typing during a run can still disturb it.
 | `aida64` | AIDA64 Extreme 5.99's System Stability Test for a fixed guest time (`aida64.seconds`, `aida64.stress=cpu,fpu,cache,memory`). AIDA64 checks its own results. No score: the measure is the speed over the window, as `aida64 speed %` | `aida64_stress` (ok or failed), AIDA64.TXT |
 | `halflife` | Half-Life 1.1.0.8 timedemo of the tram ride (guest/ASSETS/HLBENCH.DEM, recorded here), software renderer, 640x480 | `halflife_fps`; `HLCONSOL.LOG` |
 | `7zip` | 7-Zip 9.20's benchmark, one thread | `7zip_mips`, `7zip_compress_mips`, `7zip_decompress_mips`; `7ZIP.TXT` |
-| `media` | Half-Life's sierra.avi and valve.avi in Media Player, then Winamp's demo.mp3 | none: the speed over `media_video` and `media_mp3` |
+| `media` | Half-Life's sierra.avi and valve.avi in Media Player, then Winamp's demo.mp3; `--opt media.play=midi`: a MIDI file (`media.midi`, `media.midi_s`) on the sound card's synthesizer | none: the speed over `media_video`, `media_mp3`, `media_midi` |
 | `dos` | real DOS before Windows (see below), `[dos] tests=doom,quake` or `dos:doom+quake` | `dos_<test>_fps`; `<TEST>.TXT` |
 | `idle` | the desktop for `[idle] seconds` | — |
 | `explore` | starts `[explore] run=` and logs its windows, text, controls and menu tree; `menu=A\|B` then picks a menu path, `clicks=x,y;x,y` clicks screen points; each wait is OCR'd and the clipboard logged | steps and `run.json` `ocr`: for writing new tests |

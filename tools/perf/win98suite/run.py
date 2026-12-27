@@ -329,7 +329,7 @@ def main():
         'result': result, 'windows': windows, 'ocr': ocr_text,
         'emulated_s': round(trace[-1][1] / 1000, 1) if trace else 0, 'wall_s': round(wall, 1),
         'build': w98.build_info(binary), 'golden': {'path': os.path.abspath(args.golden), 'sha256': manifest['sha256']},
-        'guest': w98.guest_info(), 'host': w98.host_info(), 'launched': launched,
+        'guest': w98.guest_info(), 'host': w98.host_info(), 'launched': launched, 'released': t,
         'steps': steps, 'trace': trace,
     }
     with open(os.path.join(d, 'run.json'), 'w') as f:

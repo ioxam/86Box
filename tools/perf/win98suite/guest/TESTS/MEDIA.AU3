@@ -1,8 +1,9 @@
 ; media: playback, a fixed guest time; no score, compare the speed over its window.
-;   [media] play=video,mp3  mp3_s=20
+;   [media] play=video,mp3  mp3_s=20  (also: midi)  midi=<file>  midi_s=40
 ;   video   Half-Life's sierra.avi and valve.avi in Media Player: software video
 ;           decoding, sound and drawing
 ;   mp3     Winamp's demo.mp3 on repeat for mp3_s
+;   midi    a MIDI file in Media Player for midi_s: the sound card's synthesizer
 Func TestMedia()
 	Local $what = JobOpt("media", "play", "video,mp3")
 	If StringInStr($what, "video") Then
@@ -28,5 +29,13 @@ Func TestMedia()
 		Sleep(Number(JobOpt("media", "mp3_s", "20")) * 1000)
 		LogStep("end", "media_mp3")
 		ProcessClose("winamp.exe")
+	EndIf
+	If StringInStr($what, "midi") Then
+		Local $mid = Run('"' & @ProgramFilesDir & '\Windows Media Player\mplayer2.exe" /play "' & JobOpt("media", "midi", "C:\WINDOWS\MEDIA\canyon.mid") & '"')
+		Sleep(8000)
+		LogStep("begin", "media_midi")
+		Sleep(Number(JobOpt("media", "midi_s", "40")) * 1000)
+		LogStep("end", "media_midi")
+		ProcessClose($mid)
 	EndIf
 EndFunc

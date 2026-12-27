@@ -33,8 +33,8 @@ import run as runmod
 import summarize
 import w98
 
-GOLDEN = os.path.join(w98.WORKSPACE, 'golden', 'win98-v2')
-BUILD = os.path.join(w98.WORKSPACE, 'build')
+GOLDEN = os.environ.get('BENCH_GOLDEN', os.path.join(w98.WORKSPACE, 'golden', 'win98-v2'))
+BUILD = os.environ.get('BENCH_BUILDS', os.path.join(w98.WORKSPACE, 'build'))
 REPO = os.path.join(w98.WORKSPACE, '86Box')
 
 # Results where a bigger number is better; the rest (times) smaller is better.
