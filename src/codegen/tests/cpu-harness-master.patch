@@ -1,0 +1,45 @@
+--- a/src/cpu/harness/stubs.c
++++ b/src/cpu/harness/stubs.c
+@@ -203,0 +204,42 @@
++/* Referenced by master's cpu.c and 808x.c (address compares, the PC-9821An
++   clock and the 8018x interrupt controller); the harness's one machine is
++   none of these, so they behave as on any other board. */
++int i8018x_pcb_cascade;
++
++int
++machine_xt_ec1834_init(UNUSED(const machine_t *model))
++{
++    return 0;
++}
++
++int
++machine_pc9821an_init(UNUSED(const machine_t *model))
++{
++    return 0;
++}
++
++uint32_t
++machine_pc98_cpu_board_speed(UNUSED(int m), UNUSED(const char *family), UNUSED(uint32_t rspeed), UNUSED(double multi))
++{
++    return 0;
++}
++
++int
++machine_ibmxt_inboard386_init(UNUSED(const machine_t *model))
++{
++    return 0;
++}
++
++int
++machine_xt_ibm5550m_init(UNUSED(const machine_t *model))
++{
++    return 0;
++}
++
++int
++i8018x_pcb_icu_take(int *type)
++{
++    (void) type;
++    return 0;
++}
++

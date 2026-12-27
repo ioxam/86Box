@@ -1,5 +1,5 @@
 #
-# 86Box headless x86-64 dynarec benchmark and CPU validation harness.
+# 86Box headless dynarec benchmark and CPU validation harness.
 #
 # Links directly against the production dynarec, cpu, cgt, mem, and softfloat3e
 # objects with minimal headless stubs so deterministic guest workloads and CPU

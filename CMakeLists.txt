@@ -177,7 +177,7 @@ option(SDL2         "Use SDL2 instead of SDL3"                                  
 option(SDL_UI       "SDL frontend: build the ImGui UI (status bar, later menus)" OFF)
 option(TIMING_TESTS "Build the headless CPU timing instruments and run them with ctest" OFF)
 option(CODEGEN_PROFILE "Enable internal dynarec profiling counters" OFF)
-option(DYNAREC_BENCH "Build headless x86-64 dynarec benchmark and validation harness" OFF)
+option(DYNAREC_BENCH "Build headless dynarec benchmark and validation harness (x86-64, ARM64)" OFF)
 option(RDV2X_FOUNDATION "Compile the shared Rendition Vérité research core" ON)
 option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
