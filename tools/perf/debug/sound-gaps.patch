@@ -1,0 +1,122 @@
+--- a/src/sound/snd_backend_openal.c
++++ b/src/sound/snd_backend_openal.c
+@@ -140,7 +140,99 @@
+ } openal_input_t;
+ 
+ static void openal_close_drained(openal_t *dev, int all);
++
++/* DIAGNOSTIC, not for a release: with SOUND_GAPS_DIR set to an existing folder,
++   log.txt there gets every gap in what the host plays and, once a second, the
++   shortest time that was left before a source ran dry; <source>-<rate>.raw gets
++   what was played, with the gaps in it as silence. See tools/perf/debug. */
++#include <pthread.h>
++#include <time.h>
++typedef struct gap_source_t {
++    void  *src;
++    FILE  *pcm;
++    double end;    /* host time at which all that is queued has been played */
++    double margin; /* the least time left in this second */
++    double sec;
++    long   blocks;
++    long   gaps;
++    long   lost;
++} gap_source_t;
++
++static void
++gap_note(void *src, const int rate, const int playing, const int room, const int16_t *buf, const int frames, const int silence, const int queued)
++{
++    static gap_source_t     sources[32];
++    static FILE            *log;
++    static pthread_mutex_t  mutex = PTHREAD_MUTEX_INITIALIZER;
++    const char             *dir   = getenv("SOUND_GAPS_DIR");
++    gap_source_t           *d     = NULL;
++    struct timespec         ts;
++    char                    fn[1024];
++
++    if (dir == NULL)
++        return;
++
++    clock_gettime(CLOCK_REALTIME, &ts);
++    const double now = (double) ts.tv_sec + ((double) ts.tv_nsec / 1e9);
++
++    pthread_mutex_lock(&mutex);
++    if (log == NULL) {
++        snprintf(fn, sizeof(fn), "%s/log.txt", dir);
++        log = fopen(fn, "w");
++    }
++    int n = 0;
++    while ((n < 32) && (sources[n].src != NULL) && (sources[n].src != src))
++        n++;
++    if ((n < 32) && (log != NULL)) {
++        d = &sources[n];
++        if (d->src == NULL) {
++            snprintf(fn, sizeof(fn), "%s/%02d-%d.raw", dir, n, rate);
++            d->src    = src;
++            d->pcm    = fopen(fn, "wb");
++            d->end    = now;
++            d->margin = 1e9;
++            fprintf(log, "%.4f SOURCE %d rate %d\n", now, n, rate);
++        }
++        const double margin = d->end - now;
+ 
++        d->blocks++;
++        /* Playing, but far behind: the whole program or the sound output was held up. */
++        if (!playing || (margin < -0.1)) {
++            const double gap = (margin < 0.0) ? -margin : 0.0;
++
++            if (d->blocks > 1) {
++                d->gaps++;
++                fprintf(log, "%.4f GAP %d ms %.1f block %ld\n", now, n, gap * 1000.0, d->blocks);
++            }
++            for (long c = 0; (d->pcm != NULL) && (c < (long) (gap * rate) + silence) && (c < rate * 5L); c++)
++                fwrite("\0\0\0", 4, 1, d->pcm);
++            d->end = now + ((double) queued / rate);
++        } else if (margin < d->margin)
++            d->margin = margin;
++        if (room) {
++            d->end += (double) frames / rate;
++            if (d->pcm != NULL)
++                fwrite(buf, 4, frames, d->pcm);
++        } else {
++            d->lost++;
++            fprintf(log, "%.4f LOST %d block %ld\n", now, n, d->blocks);
++        }
++        if (now >= d->sec) {
++            int loud = 0;
++
++            for (int c = 0; c < frames * 2; c++)
++                loud |= (buf[c] > 64) || (buf[c] < -64);
++            fprintf(log, "%.4f SECOND %d margin_ms %.1f gaps %ld lost %ld loud %d\n", now, n, (d->margin < 1e8) ? d->margin * 1000.0 : 0.0, d->gaps, d->lost, loud);
++            fflush(log);
++            if (d->pcm != NULL)
++                fflush(d->pcm);
++            d->margin = 1e9;
++            d->sec    = now + 1.0;
++        }
++    }
++    pthread_mutex_unlock(&mutex);
++}
++
+ static void
+ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
+ {
+@@ -151,6 +243,7 @@
+         int    processed;
+         int    state;
+         ALuint buffer = 0;
++        int    gap_silence = 0;
+ 
+ #ifdef OPENAL_FOLLOW_DEFAULT
+         /* The system's default output changed: move the device to the new one,
+@@ -193,8 +286,11 @@
+             alSourceQueueBuffers(source->source, 1, &buffer);
+             source->queued_frames += frames;
+             free(silence);
++            gap_silence = frames;
+         }
+ 
++        gap_note(source, source->sample_rate, state == AL_PLAYING, source->free_count > 0, (const int16_t *) buf, size / 2, gap_silence, source->queued_frames);
++
+         if (source->free_count > 0) {
+             buffer = source->free_buffers[--source->free_count];
+ 
