@@ -3,7 +3,7 @@
 A change may only make 86Box faster. The emulated PC must not notice it: the same results, the same pictures, and every event at
 the same moment of the guest's time. So we test two things apart: that nothing changed for the guest, and that a real program
 gets clearly faster. The tools are in `tools/perf`; each folder has a README with the commands. What we found with them, also what
-did not work, is in [tools/perf/results](tools/perf/results/README.md).
+did not work, is in [tools/perf/results](tools/perf/results/README.md). How we choose what to work on is in [PROFILING.md](PROFILING.md).
 
 **To start:** the tools are only on the branch `bench/testing` of the fork `ioxam/86Box`, not in master. Check it out in a worktree of
 its own (`git worktree add <folder> bench/testing`); the 86Box you test stays in another one. Then follow
