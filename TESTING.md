@@ -5,6 +5,13 @@ the same moment of the guest's time. So we test two things apart: that nothing c
 gets clearly faster. The tools are in `tools/perf`; each folder has a README with the commands. What we found with them, also what
 did not work, is in [tools/perf/results](tools/perf/results/README.md).
 
+**To start:** the tools are only on the branch `bench/testing` of the fork `ioxam/86Box`, not in master. Check it out in a worktree of
+its own (`git worktree add <folder> bench/testing`); the 86Box you test stays in another one. Then follow
+[tools/perf/hosts](tools/perf/hosts/README.md): it says what to install and how to fill in `config.sh`, which every tool reads.
+
+Whole Windows and DOS programs need a Windows 98 disk of your own; `win98suite` lists what must be on it. Without it you can use the
+recompiler tests, 86Box's `TIMING_TESTS`, `voodoo` with random triangles, and most of `debug` with any small machine.
+
 Two hosts count equally: an Apple M6 (macOS, ARM64) and a Ryzen 9 9950X3D (Linux, x86-64). 86Box has a recompiler of its own for
 each, and a gain on one is often nothing on the other. The usual guest is Windows 98 on a Pentium II 450 with a Voodoo3, and plain
 DOS on the same disk.
@@ -66,11 +73,12 @@ All programs run on both hosts, but runs on the Linux host have no sound, so mus
 
 ## Nothing else may run
 
-- `hosts/measure.sh` lets one measurement at a time run on a host; `hosts/heavy.sh` holds compilers and long checks back meanwhile.
+- `hosts/measure.sh` lets one measurement at a time run on a host; `hosts/heavy.sh` holds comparisons and long checks back meanwhile.
+  Builds of 86Box take a turn of `measure.sh` too, because they load every core for minutes.
 - `hosts/watchload.sh` notes what else runs, `hosts/undisturbed.py` judges it. If another program used more than 30% of a core, the
   run is thrown away and repeated.
-- Compare only builds made the same way on the same machine, at the same guest clock. On the 9950X3D all runs stay on the cores
-  with the large cache.
+- Compare only builds made the same way on the same machine, at the same guest clock. On the 9950X3D all timed runs stay on
+  the cores with the large cache.
 - Every run gets a fresh copy of the prepared disk.
 
 ## Known traps
