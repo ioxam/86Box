@@ -14,20 +14,21 @@ When a point changes, update its status and add a line to the log at the end. Po
 
 Only points that can bring clearly more than a few percent in a real program are kept here (decided 2026-12-26).
 
-From new profiles of upstream `2270f982b` of 26 December 2026 on both hosts (S31). The figures are the most a point could give if its whole cost went away, unless marked "measured"; a finished change gives less, often much less. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
+From new profiles of upstream `2b487e162` plus S34 of 27 December 2026: 11 programs on both hosts, at normal speed and with no limit. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
 
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
-| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | Doom up to +24% (19% of the time), Quake +2% | Doom up to +18% (15%), Quake +2% | medium / medium | in work: reviewed, last checks before sending. Measured with no limit, M6 / 9950X3D: Doom +24% / +28%, Quake III 0% / -0.8% |
+| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | measured, no limit: Doom +24% fps, Quake III 0% | measured, no limit: Doom +28% fps, Quake III -0.8% | medium / medium | ready, not sent |
+| S38 | Voodoo: four drawing threads, but only while the card is behind | with no limit, Unreal waits for its two drawing threads in the heavy scenes. Four threads all the time (S37) slow Quake III down on the M6 and cost processor time where nobody waits | measured with the setting at four, no limit: Unreal +11% fps, Quake III -3%, 3DMark2000 -1 to -2% | the same: Unreal +16% fps, Quake III -2% (within the scatter), 3DMark2000 0 to -1% | medium / medium | open. Nothing to gain at normal speed on our two hosts; slower computers may gain there (not measured) |
 
-Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
+Jumps between blocks are still the largest single cost we could work on (M6 17-29%, 9950X3D 15-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
 ### Keeping the speed we have
 
 | | What | Why it is on the list | When | Status |
 |---|---|---|---|---|
 | S30 | Regression check: the same programs on current master and on a fixed reference, on both hosts | each change was compared with the master of its day, so small losses that add up, or a later merge by someone else, would go unseen | **only when necessary:** after a merge that touches the recompiler, memory access or the Voodoo card in a way our own tests did not cover; after `version/next` and master are merged (A16); or when a figure looks lower than before. Not after every merge, and not on a schedule. Short runs, 10 to 15 minutes a host | waiting for a reason. Reference: master `38bd9f438` (S18 included) |
-| S31 | New profiles of current master on both hosts | the order above comes from profiles made before S18, S19 and S20 were merged | after larger merges | done 2026-12-26: 6 runs on the M6, 11 on the 9950X3D; the points above come from it |
+| S31 | New profiles of current master on both hosts | the order above should come from what costs time now | after larger merges | done 2026-12-26 and again 2026-12-27; no program clearly slower than the day before |
 
 ## 2. Fixes and accuracy
 
@@ -127,3 +128,4 @@ All our pull requests to the project, newest first; every one of them is merged.
 - 2026-12-27: S32 sent (#10504).
 - 2026-12-27: S32 merged. S35 sent (#10510). S34 reviewed, last checks running.
 - 2026-12-27: S35 merged. New profiling round started.
+- 2026-12-27: S31 done again on both hosts. One new point, S38, measured with the existing setting (two runs each). Not added: less bookkeeping of the cycle count and flags inside compiled blocks, at most about +1 to +2.5% on the M6 and +4% on the 9950X3D (7-Zip there perhaps +5.5%), with a risk to the guest's timing.
