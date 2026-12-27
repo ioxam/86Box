@@ -11,6 +11,12 @@ sys.path.insert(0, os.path.join(HERE, '../hosts'))
 from sort_samples import CPU, windows
 
 
+def the_run(folder):
+    """The run.json of a profile-mac.sh run."""
+    found = glob.glob(f'{folder}/run/*/run.json')
+    return json.load(open(found[0])) if found else sys.exit(f'no run in {folder}')
+
+
 def counted(folder, run):
     """{test: (cycles, instructions)} of the CPU thread, all kinds of cores together."""
     samples = json.load(open(f'{folder}/count.json'))
@@ -31,10 +37,12 @@ def counted(folder, run):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) < 2 or sys.argv[1][:1] == '-':
+        sys.exit(__doc__)
     import config
-    for name in sys.argv[1:] or sys.exit(__doc__):
+    for name in sys.argv[1:]:
         folder = f'{config.PERF_RUNS}/profile/{name}'
-        run = json.load(open(glob.glob(f'{folder}/run/*/run.json')[0]))
+        run = the_run(folder)
         tests = windows(run)
         print(f'{name:20}', ', '.join(f'{test} {cycles / 1e6 / tests[test][2]:.0f} (IPC {instructions / cycles:.2f})'
                                       for test, (cycles, instructions) in counted(folder, run).items()))

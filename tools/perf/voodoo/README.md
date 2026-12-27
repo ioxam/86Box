@@ -25,7 +25,8 @@ for example `./harness-new modes lib-new.so ../scenes/*.bin` for a list of the m
 
 **Compare the old one with itself first** (`./compare.sh master master`): it must say `all equal`. **Then plant a mistake in a copy**
 and see it found; a check that never failed proves nothing. Two examples for upstream commit eb9020764, each
-with its line for both hosts (later commits changed these lines):
+with its line for both hosts (later commits changed these lines). They are in `src/include/86box/`, in
+`vid_voodoo_codegen_arm64.h` and `vid_voodoo_codegen_x86-64.h`:
 
 | Planted | ARM64 | x86-64 | Found by |
 |---|---|---|---|
@@ -66,14 +67,17 @@ A library against itself shows the noise; repeat anything under 2%. `HARNESS_MOD
 ## Recording scenes
 
 Scenes contain the textures of the game: record your own, and don't publish them. Record with the commit the patch was made for;
-newer renderers can draw the scenes as long as their `voodoo_params_t` is the same:
+newer renderers can draw the scenes as long as their `voodoo_params_t` is the same. The tree with this patch is only for
+recording: `build-both.sh` can't build it, so compare with a tree without the patch.
 
-    git apply record-scenes.patch                 # in a worktree of upstream commit eb9020764
-    ../hosts/measure.sh mac anna ../hosts/build-mac.sh <that worktree> record
+    . ../hosts/load.sh
+    git -C $PERF_REPO worktree add --detach $PERF_TREES/record eb9020764
+    git -C $PERF_TREES/record apply $PWD/record-scenes.patch
+    ../hosts/measure.sh mac anna ../hosts/build-mac.sh record record
     mkdir -p $PERF_WORK/voodoo/scenes
     VOODOO_SCENES=$PERF_WORK/voodoo/scenes ../hosts/measure.sh mac anna ../win98suite/bench.py run q3:light --bin record
 
-`. ../hosts/load.sh` first gives the `$PERF_` names. Every 10 s of emulated time it writes `scene-<number>-<seconds>s.bin`,
+Every 10 s of emulated time it writes `scene-<number>-<seconds>s.bin`,
 30 to 60 MB each. `VOODOO_SCENES_EVERY=<s>` changes that, `VOODOO_SCENES_CARD=1` takes the second card of an SLI pair. Use
 an empty folder: the names start again at 00 in every run. Keep about ten scenes: a few of every game, and some of a Voodoo 1,
 2 and SLI, and copy them to `voodoo/scenes` in the work folder of the Linux computer as well. Drawing by the processor and

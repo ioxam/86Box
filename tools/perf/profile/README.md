@@ -15,7 +15,7 @@ made itself, which an ordinary profiler shows as one nameless lump. `name-routin
 - A build with the names. The patch is for builds used in profiles only and was made for upstream of 27 December 2026
   (eb9020764). It costs nothing while the guest runs.
 
-        . ../hosts/load.sh; git -C $PERF_REPO worktree add --detach $PERF_TREES/names upstream/master
+        . ../hosts/load.sh; git -C $PERF_REPO worktree add --detach $PERF_TREES/names eb9020764
         git -C $PERF_TREES/names apply $PWD/name-routines.patch
         ../hosts/measure.sh mac anna ../hosts/build-mac.sh names names
         ../hosts/measure.sh linux anna ../hosts/build-linux.sh names names

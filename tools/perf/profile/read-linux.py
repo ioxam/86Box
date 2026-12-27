@@ -12,8 +12,11 @@ sys.path.insert(0, os.path.join(HERE, '../hosts'))
 import config
 from sort_samples import table, windows
 
-if len(sys.argv) < 2:
+if len(sys.argv) < 2 or sys.argv[1][:1] == '-':
     sys.exit(__doc__)
+for name in sys.argv[1:]:
+    if not os.path.exists(f'{config.PERF_RUNS}/linux/{name}/run.json'):
+        sys.exit(f'no run {name} in {config.PERF_RUNS}/linux')
 subprocess.run(['bash', '-c', '. "$0/load.sh" && send_tools', config.HOSTS], check=True)
 tests = {}
 for name in sys.argv[1:]:

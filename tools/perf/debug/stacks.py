@@ -108,7 +108,10 @@ def save(pid, folder='.', names=()):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('pid', type=int)
-    p.add_argument('--out', default='.')
+    p.add_argument('--out', help='default: $PERF_RUNS/stacks-<date>')
     p.add_argument('--vars', default='')
     a = p.parse_args()
+    if not a.out:
+        import vm
+        a.out = f'{vm.RUNS}/stacks-{time.strftime("%Y%m%d-%H%M%S")}'
     print(save(a.pid, a.out, [v for v in a.vars.split(',') if v]))

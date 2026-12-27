@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """read-mac.py <name>: the table of one profile-mac.sh run; also writes result.json beside it. TOP=<n>: how many functions (40)"""
 import datetime
-import glob
 import json
 import os
 import re
@@ -12,13 +11,13 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '../hosts'))
 import config
-from cycles import counted
+from cycles import counted, the_run
 from sort_samples import NOTHING, Map, Sorter, table, windows
 
-if len(sys.argv) != 2:
+if len(sys.argv) != 2 or sys.argv[1][:1] == '-':
     sys.exit(__doc__)
 folder = f'{config.PERF_RUNS}/profile/{sys.argv[1]}'
-run = json.load(open(glob.glob(f'{folder}/run/*/run.json')[0]))
+run = the_run(folder)
 tools = {**os.environ, 'TMPDIR': f'{config.PERF_WORK}/tmp',
          'DEVELOPER_DIR': os.environ.get('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')}
 for what, file in ((['--toc'], 'toc.xml'), (['--xpath', '/trace-toc/run/data/table[@schema="cpu-profile"]'], 'cpu.xml')):

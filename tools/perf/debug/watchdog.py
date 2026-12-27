@@ -14,12 +14,12 @@ import threading
 import time
 
 import stacks
-from vm import allow_debugger
+from vm import RUNS, allow_debugger
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument('--limit', type=float, default=600)
 p.add_argument('--quiet', type=float)
-p.add_argument('--out', default='watchdog')
+p.add_argument('--out', default=f'{RUNS}/watchdog-{time.strftime("%Y%m%d-%H%M%S")}')
 p.add_argument('command', nargs=argparse.REMAINDER)
 a = p.parse_args()
 command = a.command[1:] if a.command[:1] == ['--'] else a.command
@@ -54,7 +54,7 @@ reader.start()
 def end_group(*_):
     try:
         os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):           # all ended already; macOS says EPERM for that
         pass
 
 

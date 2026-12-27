@@ -6,11 +6,14 @@ A sampling profile shows where a thread computes; this shows when it did not run
   xcrun xctrace export --input x.trace --output export.xml --xpath '/trace-toc/run[@number="1"]/data/table[@schema="thread-state"]'
 Keep it short: the export has about a megabyte per second and running thread."""
 import collections
+import os
 import sys
 import xml.etree.ElementTree as ET
 
-if len(sys.argv) < 2:
+if len(sys.argv) < 2 or sys.argv[1][:1] == '-':
     sys.exit(__doc__)
+if not os.path.exists(sys.argv[1]):
+    sys.exit(f'no file {sys.argv[1]}')
 want = sys.argv[2] if len(sys.argv) > 2 else 'main_thread'
 known = {}                                      # the export writes a value once, with an id, and then only refers to it
 
