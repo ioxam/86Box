@@ -19,6 +19,7 @@ From new profiles of upstream `2b487e162` plus S34 of 27 December 2026: 11 progr
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
 | S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | measured, no limit: Doom +24% fps, Quake III 0% | measured, no limit: Doom +28% fps, Quake III -0.8% | medium / medium | sent: [#10518](https://github.com/86Box/86Box/pull/10518) |
+| S39 | Read the x87 tags and other small processor state with MOVZX (x86-64 only) | compiled code writes one tag byte and reads its neighbour; the load it uses makes the Ryzen restart its pipeline each time, about 42 cycles. MOVZX does not, in a small test | nothing to gain: this code is x86-64 only | upper limits from profiles, no limit: Cinebench and Quake +9%, Unreal +8%, Quake III and Half-Life +4%, 3DMark2000 +1 to +4%; Doom, 7-Zip, WinBench, video 0 | small / low | in work since 2026-12-27: trial build. Dropped unless two of Cinebench, Quake and Unreal gain more than 3% |
 
 Jumps between blocks are still the largest single cost we could work on (M6 17-29%, 9950X3D 15-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
@@ -132,3 +133,4 @@ All our pull requests to the project, newest first; every one of them is merged.
 - 2026-12-27: S34 sent (#10518).
 - 2026-12-27: S38 dropped: extra switching logic that helps one game (Unreal), and only with no speed limit. The setting for four threads is there for those who want it.
 - 2026-12-27: A18 added: found while testing S34 with an S3 ViRGE/DX; S34 is not the cause.
+- 2026-12-27: profiled inside the compiled code on both hosts. S39 added. Not added: a better choice of which values stay in registers (the fault is real, but likely 1-3% on the 9950X3D and 1-2% on the M6).
