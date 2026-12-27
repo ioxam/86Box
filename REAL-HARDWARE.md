@@ -53,15 +53,41 @@ For a swap only JP12 changes: JP17 and JP20 can both stay set, the board uses th
 
 ## How it is controlled
 
-    Mac ---- network ---- KVM (Raspberry Pi) --- VGA to HDMI: picture
-     |                                      |--- HIDman: keyboard and mouse
-     |                                      '--- reset lead
-     '------ network ---- Intel PRO/100 in the PC: tests in, results out
+    home router (DHCP, not changed) ---- switch
+                                            |--- Mac (or Wi-Fi): starts the jobs, compares the results
+                                            |--- Ubuntu machine: PXE server and boot files
+                                            |--- real PC, Intel PRO/100: tests in, results out
+                                            '--- KVM (Raspberry Pi)
+                                                   |--- VGA to HDMI: picture of the PC
+                                                   |--- HIDman: its keyboard and mouse
+                                                   '--- its reset lead
 
 - **Network** carries the tests and results. **KVM** is for looking, typing and pressing reset when a test hangs.
-- **PXE** starts a rescue system when the flash disk does not boot, and can start small test programs that run without DOS.
+- **PXE is required**, see the next section.
 - The KVM picture is never used as a measurement: it goes through a converter and is compressed. Exact pixels are read from the card's memory by the test.
 - The board has no soft power switch, so the KVM can reset it but not switch it off and on. A network power socket would close that gap.
+
+## Network start (PXE)
+
+With PXE the PC gets a new system, and its flash disk is backed up and written, with nobody at the PC. Everything is on one switch.
+
+| Needed | Status |
+|---|---|
+| Fixed addresses in the router for the PC, the KVM and the Ubuntu machine | Ubuntu has one, for its Wi-Fi; the PC and the KVM to do |
+| Ubuntu on the switch by cable | to do; it is on Wi-Fi now. Its fixed address moves to the network port, then Wi-Fi is switched off, so it is still found at the same address |
+| PXE server on Ubuntu (`dnsmasq`) | the program is there; settings to write, started once with sudo |
+| Boot files, in a folder that needs no sudo | to do |
+| Network card with a working PXE ROM | to check: name and version it shows at power on, its MAC address, its setup key |
+
+- **The router's DHCP is not touched.** The router gives out all addresses. The PXE server gives out none, it only adds the boot information, and only for
+  the PC's network card. It knows the card by its MAC address, because the PC has no IP address yet when it asks.
+- **The PC asks the network first at every start, and Ubuntu decides what starts:**
+  1. the flash disk, for normal tests;
+  2. a small Linux in memory, which backs up the flash disk, writes a new image or changes files, over SSH;
+  3. a DOS image, for small tests.
+- If Ubuntu does not answer, the PC should go on to the flash disk by itself. To check.
+- To check as well: a start from flash after the PXE question leaves DOS the same memory as a start without it. Otherwise it could change a measurement.
+- **The flash disk is written only after a full backup and the owner's OK.**
 
 ## How one test runs
 
@@ -95,8 +121,9 @@ Tests 3 and 4 run on the Pentium MMX 233 first and then on the Pentium 200.
 
 ## Steps
 
-1. **Check the setup by hand:** picture in the BIOS, in DOS text, in 320x200, in 640x480 and from the Voodoo; keys in the BIOS; reset; PXE; does the BIOS see the flash disk.
-2. **Back up the flash disk**, then set it up: a small DOS partition of up to 2 GB for the tests; the rest stays free for Windows 98 later.
+1. **Check the setup by hand:** picture in the BIOS, in DOS text, in 320x200, in 640x480 and from the Voodoo; keys in the BIOS; reset; what the network
+   card shows at power on; does the BIOS see the flash disk. Then Ubuntu on the cable, at a moment when no job runs there, and **the PXE start**.
+2. **Back up the flash disk** over the network, then set it up: a small DOS partition of up to 2 GB for the tests; the rest stays free for Windows 98 later.
 3. **Set up 86Box as its twin** and boot the same disk in it.
 4. **Make the job loop work** in 86Box first, then on the real PC, with one trivial test, ten times without help.
 5. **Tests 1 and 2.** Look at the result together and decide what comes next.
@@ -107,11 +134,12 @@ Tests 3 and 4 run on the Pentium MMX 233 first and then on the Pentium 200.
 |---|---|
 | The KVM's chip or the converter may not show DOS text (720x400 at 70 Hz) | check first; the loop does not need a picture, only fault finding does |
 | The BIOS may not see all 16 GB. Version 0207-2 is reported to go up to 32 GB | check; the DOS partition stays inside the first 2 GB anyway |
-| The BIOS has no network entry in its start order | the card's own setup usually offers to take over the start; otherwise iPXE from floppy or flash |
-| A PXE server can disturb the home network | it only answers this PC's network card, and the router keeps giving out addresses |
+| The BIOS has no network entry in its start order | the card's own setup usually offers to put the network first |
+| A very old PXE version may listen only to the router and not to a second server | the loader iPXE on a floppy starts first and gets the rest from Ubuntu. On the flash disk it would be lost with a bad write |
+| The PXE server could disturb the home network | it gives out no addresses and answers only this PC's network card |
 | Changing the processor | power off, jumpers as in the table above |
 
 ## Still to find out
 
-The digit after "revision 3." on the board and what is on the flash disk now. The makers of the cards are printed on them; the rest of the last column test 1
+The digit after "revision 3." on the board, what is on the flash disk now, and what the network card shows at power on (text, version, MAC address). The makers of the cards are printed on them; the rest of the last column test 1
 reads by itself.
