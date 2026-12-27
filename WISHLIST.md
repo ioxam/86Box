@@ -18,9 +18,8 @@ From new profiles of upstream `2270f982b` of 26 December 2026 on both hosts (S31
 
 | | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
 |---|---|---|---|---|---|---|
-| S32 | Voodoo render threads, second round | with the default two threads, Unreal is limited by them on the 9950X3D: at normal speed each works harder than the emulation thread (load below), and the frame rate rises when they get lighter. Quake III is not limited by them | time to draw a pixel: shared C code -17%, ARM64 code about -30%, each alone. Load of a thread against the emulation thread: Unreal 94-117%, Quake III 49-56% | shared C code -12%, x86-64 code at least -24%, each alone. Load: Unreal 127-144%, Quake III 66-73% | large / medium | sent 2026-12-27, [#10504](https://github.com/86Box/86Box/pull/10504). Measured, M6 / 9950X3D: Unreal +2% / +16% at normal speed, +59% / +44% with no limit; Quake III +18% / +17% with no limit; time per pixel -50% / -44% |
-| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | Doom up to +24% (19% of the time), Quake +2% | Doom up to +18% (15%), Quake +2% | medium / medium | open |
-| S35 | Writes to the screen memory of the Voodoo3 | the same for Windows programs that draw by themselves | Half-Life up to +13% at normal speed, video +5%, Quake III and Unreal +2 to +4% | Half-Life up to +5%, video +4%, Quake III and Unreal +2 to +3% | medium / medium | open: a related attempt made Half-Life slower on the M6 |
+| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | Doom up to +24% (19% of the time), Quake +2% | Doom up to +18% (15%), Quake +2% | medium / medium | in work: reviewed, last checks before sending. Measured with no limit, M6 / 9950X3D: Doom +24% / +28%, Quake III 0% / -0.8% |
+| S35 | Writes to the screen memory of the Voodoo3 | the same for Windows programs that draw by themselves | Half-Life up to +13% at normal speed, video +5%, Quake III and Unreal +2 to +4% | Half-Life up to +5%, video +4%, Quake III and Unreal +2 to +3% | medium / medium | sent 2026-12-27, [#10510](https://github.com/86Box/86Box/pull/10510). Measured, M6 / 9950X3D: Half-Life +7% / +2.5% with no limit, the same frames at normal speed |
 
 Jumps between blocks are still the largest single cost (M6 19-27%, 9950X3D 13-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
@@ -48,6 +47,7 @@ All our pull requests to the project, newest first; every one of them is merged.
 
 | PR | Type | Point | What | Why | Result | Merged |
 |---|---|---|---|---|---|---|
+| [#10504](https://github.com/86Box/86Box/pull/10504) | Speed | S32 | Voodoo render threads, second round | with the default two threads, Unreal was limited by them on the 9950X3D even at normal speed | frames, M6 / 9950X3D: Unreal +2% / +16% at normal speed, +59% / +44% with no limit; Quake III +18% / +17% with no limit. Time per pixel -50% / -44% | 2026-12-27 |
 | [#10467](https://github.com/86Box/86Box/pull/10467) | Speed | S17 | Voodoo render threads | in Unreal as busy as the emulation thread (90%) | frames flat out, M6 / 9950X3D: Voodoo 2 Quake III +32% / +24%, Unreal +37% / +25%; two linked Voodoo 2 +9% / +9%, +19% / +11%; Voodoo 1 +2% / +1%, +18% / +6%. No pixel differences on any of them | 2026-12-26 |
 | [#10465](https://github.com/86Box/86Box/pull/10465) | Fix | A17 | macOS: the VM Manager hangs at start when its list holds exactly one machine | found on 26 December on our own Mac after moving machine folders | reproduced (official build 6 of 6 starts) and fixed | 2026-12-26 |
 | [#10461](https://github.com/86Box/86Box/pull/10461) | Speed | S27 | Screen drawing with a gamma table on x86-64 | three table reads per pixel; ARM64 already does it with vector instructions | its share of the emulation thread on the 9950X3D fell from 2.4 to 0.9% in Quake III and from 3.8 to 1.5% in Unreal | 2026-12-26 |
@@ -125,3 +125,4 @@ All our pull requests to the project, newest first; every one of them is merged.
 - 2026-12-26, late: S37 (four Voodoo render threads by default) dropped after measuring, two runs each at normal speed: Unreal +2% frames on the M6 and +16% on the 9950X3D, Quake III none, for 6-20% more processor time. The setting is there for those who want it.
 - 2026-12-27: Done is one table now, with columns for the pull request and the type. The 15 merged pull requests that were missing were added; all 39 are there.
 - 2026-12-27: S32 sent (#10504).
+- 2026-12-27: S32 merged. S35 sent (#10510). S34 reviewed, last checks running.
