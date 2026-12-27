@@ -1,5 +1,5 @@
 #!/bin/zsh
-# heavy.sh <mac|linux|both> <command...>: runs work that loads a machine without measuring (compiling, comparing pictures, long checks)
+# heavy.sh <mac|linux|both> <command...>: runs work that loads a machine without measuring (comparing pictures, long checks, small compilations)
 # Waits while something is measured there; the next measurement waits until this is done. Several of these may run at once
 . ${0:A:h}/load.sh; zmodload zsh/system
 case $1 in mac|linux) A=($1);; both) A=(mac linux);; *) head -3 $0 >&2; exit 2;; esac; shift; N=()

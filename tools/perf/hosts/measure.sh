@@ -2,8 +2,8 @@
 # measure.sh <mac|linux> [--short] <who> <command...>: runs a command that measures time on that machine: one at a time, never beside heavy.sh work
 # First come, first served. --short goes to the front of the queue, but its command is stopped after 60 s
 . ${0:A:h}/load.sh; zmodload zsh/datetime zsh/system
-H=$1; shift; P=5; [[ $1 = --short ]] && { P=0; shift; }; WHO=$1; shift
-[[ $H = (mac|linux) && $# -gt 0 ]] || { head -3 $0 >&2; exit 2; }
+H=$1; P=5; [[ $2 = --short ]] && { P=0; shift; }; WHO=$2
+[[ $H = (mac|linux) && $# -gt 2 ]] || { head -3 $0 >&2; exit 2; }; shift 2
 v=PERF_IN_HEAVY_$H; [[ -z ${(P)v} ]] || { echo "measure.sh: called inside heavy.sh $H, it would wait for itself" >&2; exit 3; }
 v=PERF_IN_LOCK_$H; [[ -z ${(P)v} ]] || { echo "measure.sh: called inside measure.sh $H, it would wait for itself" >&2; exit 3; }
 L=$PERF_LOCKS/$H; mkdir -p $L/queue $L/heavy; touch $L/guard
