@@ -3,6 +3,7 @@
  * CPU, memory, and dynamic recompiler cores.
  */
 #define _GNU_SOURCE
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,6 @@
 #include "dynarec_harness.h"
 
 #if defined(__APPLE__) && defined(__aarch64__)
-#    include <pthread.h>
 /* MAP_JIT pages are either writable or executable per thread: keep them
    writable outside harness_run() (codegen_init/codegen_reset write to them)
    and executable while guest code runs, as 86box.c and 386_dynarec.c do. */
@@ -50,6 +50,18 @@ extern void               exec386_dynarec(int32_t cycs);
 
 static int g_mem_inited     = 0;
 static int g_codegen_inited = 0;
+
+/* The opcode tables cpu_set() chose for the CPU: each case starts from them
+   (the real-mode and V86 setups switch to the 386 tables, which would
+   otherwise stay for the cases after them on the same CPU) */
+static const OpFn *g_cpu_opcodes;
+static const OpFn *g_cpu_opcodes_0f;
+static const OpFn *g_cpu_dynarec_opcodes;
+static const OpFn *g_cpu_dynarec_opcodes_0f;
+
+/* --softfloat: the softfloat x87 (fpu_softfloat = 1) in place of the
+   double-based one */
+int harness_softfloat = 0;
 
 double
 harness_wall_seconds(void)
@@ -157,9 +169,13 @@ harness_init_machine(const char *cpu_family_name, uint32_t mem_mb)
     cpu_f           = (cpu_family_t *) fam;
     cpu             = 0;
     cpu_use_dynarec = 1;
-    fpu_softfloat   = 0;
+    fpu_softfloat   = harness_softfloat;
 
     cpu_set();
+    g_cpu_opcodes            = x86_opcodes;
+    g_cpu_opcodes_0f         = x86_opcodes_0f;
+    g_cpu_dynarec_opcodes    = x86_dynarec_opcodes;
+    g_cpu_dynarec_opcodes_0f = x86_dynarec_opcodes_0f;
     mem_reset();
     mem_a20_key = 2;
     mem_a20_recalc();
@@ -196,6 +212,7 @@ harness_reset_state(void)
     mem_a20_key = 2;
     mem_a20_recalc();
     flushmmucache();
+    x86_setopcodes(g_cpu_opcodes, g_cpu_opcodes_0f, g_cpu_dynarec_opcodes, g_cpu_dynarec_opcodes_0f);
     cpu_halted           = 0;
     cpu_state.abrt       = 0;
     cpu_state.flags      = 0x0002;
@@ -211,11 +228,21 @@ harness_reset_state(void)
         cpu_state.regs[i].l = 0;
     }
     cpu_state.ismmx      = 0;
+    if (fpu_softfloat) {
+        /* As FNINIT leaves it, the registers and pointers zeroed; IGNNE#
+           deasserted (resetx86 asserts it) */
+        memset(&fpu_state, 0, sizeof(fpu_state));
+        fpu_state.cwd  = 0x037f;
+        fpu_state.tag  = 0xffff;
+        x87_sf_written = 0;
+        fpu_ignne      = 0;
+    }
     tsc                  = 0;
     timer_target         = 0x4000000000000000ULL;
     harness_done         = 0;
     harness_exit_code    = 0;
     harness_io_sink      = 0;
+    harness_ferr_count   = 0;
 }
 
 static void
@@ -297,6 +324,13 @@ harness_setup_pm16(uint32_t gdt_base, uint32_t code_base, uint32_t data_base, ui
 }
 
 void
+harness_set_cr0_bits(uint32_t bits)
+{
+    cr0 |= bits;
+    cpu_state.CR0.l = cr0;
+}
+
+void
 harness_install_idt_gate32(uint32_t idt_base, int vec, uint16_t sel, uint32_t handler_eip, uint8_t dpl)
 {
     uint32_t addr = idt_base + (uint32_t) vec * 8u;
@@ -305,13 +339,6 @@ harness_install_idt_gate32(uint32_t idt_base, int vec, uint16_t sel, uint32_t ha
     harness_mem_w8(addr + 4, 0);
     harness_mem_w8(addr + 5, (uint8_t) (0x8eu | ((dpl & 3u) << 5))); /* Present 32-bit interrupt gate */
     harness_mem_w16(addr + 6, (uint16_t) ((handler_eip >> 16) & 0xffffu));
-}
-
-void
-harness_set_cr0_bits(uint32_t bits)
-{
-    cr0 |= bits;
-    cpu_state.CR0.l = cr0;
 }
 
 void
@@ -495,4 +522,18 @@ harness_capture_state(guest_state_snapshot_t *out)
     }
     out->exit_code = harness_exit_code;
     out->halted    = cpu_halted;
+    out->done      = harness_done;
+    out->sf_cwd    = fpu_state.cwd;
+    out->sf_swd    = fpu_state.swd;
+    out->sf_tag    = fpu_state.tag;
+    out->sf_tos    = fpu_state.tos & 7;
+    for (int i = 0; i < 8; i++) {
+        out->sf_signif[i]  = fpu_state.st_space[i].signif;
+        out->sf_signexp[i] = fpu_state.st_space[i].signExp;
+    }
+    out->sf_fip = fpu_state.fip;
+    out->sf_fdp = fpu_state.fdp;
+    out->sf_fcs = fpu_state.fcs;
+    out->sf_fds = fpu_state.fds;
+    out->sf_foo = fpu_state.foo;
 }

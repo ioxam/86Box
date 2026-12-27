@@ -13,6 +13,7 @@ add_executable(dynarec_bench
     dynarec_bench.c
     dynarec_harness.c
     dynarec_validate.c
+    dynarec_validate_sf.c
     dynarec_workloads.c
     harness_stubs.c
     ${PROJECT_SOURCE_DIR}/src/mem/mem.c

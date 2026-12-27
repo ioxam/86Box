@@ -43,7 +43,7 @@ int      machine         = 0;
 int      cpu             = 0;
 int      cpu_use_dynarec = 1;
 int      fpu_type        = FPU_INTERNAL;
-int      fpu_softfloat   = 0;
+int      fpu_softfloat   = 0; /* harness_init_machine sets it (--softfloat) */
 uint32_t mem_size        = 16384; /* 16 MB in KB */
 double   cpuclock        = 200000000.0;
 uint64_t TIMER_USEC      = 200;
@@ -285,12 +285,24 @@ void io_handler(UNUSED(uint8_t set), UNUSED(uint16_t base), UNUSED(uint16_t size
                 UNUSED(void *priv)) {}
 
 /* PIC / DMA / PCI / Device reset stubs */
-int     cascade; /* pic_any_pending() is inline in pic.h */
-int     i8018x_pcb_cascade;
-int     picinterrupt(void) { return -1; }
+int     cascade;
+int     i8018x_pcb_cascade; /*pic_any_pending() is inline in pic.h*/
+
+int picinterrupt(void) { return -1; }
 uint8_t pic_irq_ack(void) { return 0xff; }
 uint8_t pic_irq_ack_instance(UNUSED(pic_t *dev)) { return 0xff; }
-void picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(uint8_t *irq_state)) {}
+/* IRQ 13 (FERR# with CR0.NE clear, x87_ferr_assert) counted into the guest
+   dword at harness_ferr_count (0: not counted), where the guest reads it;
+   nothing is delivered */
+uint32_t harness_ferr_count = 0;
+extern uint32_t harness_mem_r32(uint32_t phys);
+extern void     harness_mem_w32(uint32_t phys, uint32_t v);
+void
+picint_common(uint16_t num, UNUSED(int level), int set, UNUSED(uint8_t *irq_state))
+{
+    if (set && (num & (1 << 13)) && harness_ferr_count)
+        harness_mem_w32(harness_ferr_count, harness_mem_r32(harness_ferr_count) + 1);
+}
 void dma_reset(void) {}
 void dma_set_at(UNUSED(int at)) {}
 void pci_reset(void) {}
@@ -384,3 +396,10 @@ uint32_t lapic_timer_restore_state(UNUSED(uint32_t initial), uint32_t current,
                                    UNUSED(uint8_t *enabled)) { return current; }
 uint32_t lapic_timer_periodic_restart_state(uint32_t initial, UNUSED(uint64_t now_tsc),
                                             UNUSED(uint32_t *active_count), UNUSED(uint64_t *start_tsc)) { return initial; }
+
+/* rom.c is not linked; mem.c may compare a mapping's handler with it. */
+uint8_t
+rom_read(UNUSED(uint32_t addr), UNUSED(void *priv))
+{
+    return 0xff;
+}

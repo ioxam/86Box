@@ -8,6 +8,8 @@
 #include "codegen_profile.h"
 #include "dynarec_harness.h"
 
+extern int cpu_dyn_accurate_fpu_env;
+
 static void
 usage(const char *prog)
 {
@@ -16,6 +18,19 @@ usage(const char *prog)
             "  --validate           Run CPU correctness suite (dynarec vs interpreter)\n"
             "  --passes <n>         Validation passes per case (default 3; code\n"
             "                       run once per pass only runs recompiled from pass 3 on)\n"
+            "  --softfloat          Validate with the softfloat x87 (fpu_softfloat = 1)\n"
+            "  --fpu-env            cpu_dyn_accurate_fpu_env = 1: the recompiler records the x87\n"
+            "                       pointers, which are then compared too\n"
+            "  --only <s1,s2,..>    Validate only the cases whose name contains one of them\n"
+            "  --dump <dir>         Write each case's output window, both sides, to dir\n"
+            "  --verbose            Report what the softfloat cases took (#MF, #PF, sizes), and\n"
+            "                       on a mismatch which sequences differ\n"
+            "  --strict             Default x87: keep the known differences (see README)\n"
+            "  --no-split           x87 cases: no JMP $+2 between sequences (long blocks)\n"
+            "  --max-cycles <n>     Cycle limit of every case (a case must exit before it)\n"
+            "  --x87-stats          List the x87 instructions compiled and left to their handler\n"
+            "  --expect-compiled <l> Softfloat: these x87 forms must have been compiled, e.g.\n"
+            "                       d9c0-d9c7,ddd0-dddf,dd/0 (memory forms by reg field)\n"
             "  --list               List deterministic benchmark workloads\n"
             "  --workload <name>    Run a single workload\n"
             "  --all                Run all benchmark workloads\n"
@@ -34,6 +49,9 @@ main(int argc, char **argv)
     double      scale          = 1.0;
     const char *workload_name  = NULL;
 
+    /* Progress shows as it goes when piped */
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--validate") == 0) {
             do_validate = 1;
@@ -49,6 +67,26 @@ main(int argc, char **argv)
             harness_dyn_passes = atoi(argv[++i]);
             if (harness_dyn_passes < 1)
                 harness_dyn_passes = 1;
+        } else if (strcmp(argv[i], "--softfloat") == 0) {
+            harness_softfloat = 1;
+        } else if (strcmp(argv[i], "--fpu-env") == 0) {
+            cpu_dyn_accurate_fpu_env = 1;
+        } else if (strcmp(argv[i], "--max-cycles") == 0 && i + 1 < argc) {
+            harness_max_cycles = strtoull(argv[++i], NULL, 0);
+        } else if (strcmp(argv[i], "--x87-stats") == 0) {
+            harness_x87_stats = 1;
+        } else if (strcmp(argv[i], "--expect-compiled") == 0 && i + 1 < argc) {
+            harness_expect_compiled = argv[++i];
+        } else if (strcmp(argv[i], "--no-split") == 0) {
+            harness_sf_nosplit = 1;
+        } else if (strcmp(argv[i], "--strict") == 0) {
+            harness_strict = 1;
+        } else if (strcmp(argv[i], "--verbose") == 0) {
+            harness_verbose = 1;
+        } else if (strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
+            harness_dump_dir = argv[++i];
+        } else if (strcmp(argv[i], "--only") == 0 && i + 1 < argc) {
+            harness_only = argv[++i];
         } else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
             scale = atof(argv[++i]);
         } else {

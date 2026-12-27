@@ -23,6 +23,19 @@ typedef struct guest_state_snapshot_t {
     uint64_t mm[8];
     uint8_t  exit_code;
     int      halted;
+    int      done; /* left by OUT 0xF0 (not the cycle limit) */
+    /* The softfloat FPU (fpu_state), with fpu_softfloat */
+    uint16_t sf_cwd;
+    uint16_t sf_swd;
+    uint16_t sf_tag;
+    uint8_t  sf_tos;
+    uint64_t sf_signif[8];
+    uint16_t sf_signexp[8];
+    uint32_t sf_fip;
+    uint32_t sf_fdp;
+    uint16_t sf_fcs;
+    uint16_t sf_fds;
+    uint16_t sf_foo;
 } guest_state_snapshot_t;
 
 /* Simple x86 byte emitter buffer targeting guest RAM */
@@ -130,10 +143,21 @@ void     harness_mem_w64(uint32_t phys, uint64_t v);
 uint32_t harness_mem_r32(uint32_t phys);
 uint64_t harness_mem_r64(uint32_t phys);
 uint8_t *harness_ram_ptr(uint32_t phys);
+extern uint32_t harness_ferr_count; /* guest dword counting IRQ 13 (FERR#), 0: none */
 
 /* Machine lifecycle */
 extern int harness_keep_code_cache;
 extern int harness_dyn_passes;
+extern int harness_pass; /* the pass run_passes is in, from 0 */
+extern int harness_softfloat;    /* --softfloat: fpu_softfloat = 1 */
+extern const char *harness_only;     /* --only: run the cases whose name contains it */
+extern int         harness_verbose;  /* --verbose */
+extern int         harness_strict;   /* --strict: keep the known default-FPU differences */
+extern int         harness_sf_nosplit; /* --no-split: long blocks in the x87 cases */
+extern uint64_t    harness_max_cycles; /* --max-cycles: every case's limit */
+extern int         harness_x87_stats;       /* --x87-stats */
+extern const char *harness_expect_compiled; /* --expect-compiled */
+extern const char *harness_dump_dir; /* --dump: write each side's output window there */
 void harness_init_machine(const char *cpu_family_name, uint32_t mem_mb);
 void harness_reset_state(void);
 

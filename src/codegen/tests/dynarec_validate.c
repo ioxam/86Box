@@ -19,28 +19,16 @@
 
 #include <86box/86box.h>
 #include <86box/mem.h>
+#include <86box/timer.h>
 #include "cpu.h"
 #include "dynarec_harness.h"
 #include "dynarec_timing_cases.h"
+#include "dynarec_validate.h"
 
 extern uint32_t mem_size;
-
-typedef struct validate_case_t {
-    const char *name;
-    const char *cpu_family;
-    void (*setup)(void);
-    uint32_t out_phys;
-    uint32_t out_len;
-    int      check_fpu;
-    int      check_mmx;
-    uint64_t max_cycles;
-    /* Optional: checks one side's output window against values computed here
-       (architectural results, not only interpreter == recompiler); returns
-       the number of mismatches */
-    int (*post_check)(const struct validate_case_t *tc, const char *side, const uint8_t *mem);
-} validate_case_t;
-
-#define VALIDATE_OUT_MAX 1024
+extern uint64_t tsc;
+extern int      cpu_dyn_accurate_fpu_env;
+extern uint64_t harness_max_cycles;
 
 /* --------------------------------------------------------------------------
  * 1. Real mode: 16-bit & 8-bit ALU, high-byte ops, shifts, flags, loop
@@ -1212,14 +1200,58 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_flags_exhaustive", "pentium_p55c", setup_pm32_flags_exhaustive, 0x00200000u, 12,  0, 0, 5000000 },
     { "pm32_x87_fpu",          "pentium_p55c", setup_pm32_x87_fpu,          0x00200080u, 64,  1, 0, 5000000 },
     { "pm32_mmx_3dnow",        "k6_2",        setup_pm32_mmx_3dnow,        0x00200040u, 32,  0, 1, 5000000 },
-    { "pm32_mmx_pmaddwd",      "k6_2",        setup_pm32_pmaddwd,          PMADDWD_OUT, PMADDWD_OUT_LEN, 0, 1, 5000000, check_pm32_pmaddwd },
+    { "pm32_mmx_pmaddwd",      "k6_2",        setup_pm32_pmaddwd,          PMADDWD_OUT, PMADDWD_OUT_LEN, 0, 1, 5000000, 0, check_pm32_pmaddwd },
     { "pm32_mmx_stale_walk",   "cx6x86mx",    setup_pm32_mmx_stale_walk,   SW_OUT,      0x40, 0, 1, 5000000 },
     { "pm32_smc",              "pentium_p55c", setup_pm32_smc,              0x00200000u, 4,   0, 0, 5000000 },
     { "pm32_paging_pf",        "pentium_p55c", setup_pm32_paging_pf,        0x00200000u, 16,  0, 0, 5000000 },
-    { "pm32_mem_access",       "pentium_p55c", setup_pm32_mem_access,       MA_OUT,      1024, 0, 0, 5000000, check_pm32_mem_access },
+    { "pm32_mem_access",       "pentium_p55c", setup_pm32_mem_access,       MA_OUT,      1024, 0, 0, 5000000, 0, check_pm32_mem_access },
     { "pm32_gp_ud_fault",      "pentium_p55c", setup_pm32_gp_ud_fault,      0x00200000u, 20,  0, 0, 5000000 },
     { "v86_mode",              "pentium_p55c", setup_v86_mode,              0x00200000u, 16,  0, 0, 5000000 },
 };
+
+/* --verbose: the sequences (describe's text after the iteration) that
+   differ anywhere, with how many words */
+static void
+summarize_diffs(const validate_case_t *tc, const uint8_t *interp_mem, const uint8_t *dyn_mem)
+{
+    enum { MAX_KINDS = 4096, MAX_SHOWN = 48 };
+    static char kinds[MAX_KINDS][160];
+    int         counts[MAX_KINDS];
+    uint32_t    first[MAX_KINDS];
+    int         nk = 0;
+
+    for (uint32_t i = 0; i + 4 <= tc->out_len; i += 4) {
+        char        what[200];
+        const char *k;
+        char       *plus;
+
+        if (!memcmp(interp_mem + i, dyn_mem + i, 4))
+            continue;
+        tc->describe(i, what, sizeof(what));
+        if (strncmp(what, "iter ", 5) && strncmp(what, "tail ", 5))
+            continue; /* the logs: they follow the outputs */
+        k = strstr(what, ": ");
+        k = k ? k + 2 : what;
+        plus = strrchr(what, '+');
+        if (plus && plus > k)
+            plus[-1] = 0;
+        int j;
+        for (j = 0; j < nk && strcmp(kinds[j], k); j++)
+            ;
+        if (j == nk) {
+            if (nk == MAX_KINDS)
+                continue;
+            snprintf(kinds[nk], sizeof(kinds[0]), "%s", k);
+            first[nk]    = i;
+            counts[nk++] = 0;
+        }
+        counts[j]++;
+    }
+    fprintf(stderr, "    %d sequences differ in some iteration%s\n", nk, (nk > MAX_SHOWN) ? ", the first:" : ":");
+    for (int j = 0; j < nk && j < MAX_SHOWN; j++)
+        fprintf(stderr, "    differs: %-48s %4d words, first +0x%x: interp=%08x dyn=%08x\n", kinds[j], counts[j],
+                first[j], *(const uint32_t *) (interp_mem + first[j]), *(const uint32_t *) (dyn_mem + first[j]));
+}
 
 static int
 compare_snapshots(const validate_case_t *tc,
@@ -1231,6 +1263,11 @@ compare_snapshots(const validate_case_t *tc,
     if (interp->exit_code != 0 || dyn->exit_code != 0) {
         fprintf(stderr, "  FAIL [%s]: exit_code interp=%u dyn=%u (expected 0)\n",
                 tc->name, interp->exit_code, dyn->exit_code);
+        errs++;
+    }
+    if (!interp->done || !dyn->done) {
+        fprintf(stderr, "  FAIL [%s]: did not reach its exit interp=%d dyn=%d (cycle limit or HLT), EIP interp=%08x dyn=%08x\n",
+                tc->name, interp->done, dyn->done, interp->eip, dyn->eip);
         errs++;
     }
     if (interp->eip != dyn->eip) {
@@ -1250,7 +1287,36 @@ compare_snapshots(const validate_case_t *tc,
             errs++;
         }
     }
-    if (tc->check_fpu) {
+    if (tc->check_fpu && harness_softfloat) {
+        /* The softfloat FPU: every 80-bit register, the tag word as kept,
+           TOP, the whole status and control words */
+        if (interp->sf_cwd != dyn->sf_cwd || interp->sf_swd != dyn->sf_swd ||
+            interp->sf_tag != dyn->sf_tag || interp->sf_tos != dyn->sf_tos) {
+            fprintf(stderr, "  FAIL [%s]: softfloat CW/SW/TAG/TOS mismatch interp=(%04x,%04x,%04x,%u) dyn=(%04x,%04x,%04x,%u)\n",
+                    tc->name, interp->sf_cwd, interp->sf_swd, interp->sf_tag, interp->sf_tos,
+                    dyn->sf_cwd, dyn->sf_swd, dyn->sf_tag, dyn->sf_tos);
+            errs++;
+        }
+        if (cpu_dyn_accurate_fpu_env &&
+            (interp->sf_fip != dyn->sf_fip || interp->sf_fdp != dyn->sf_fdp || interp->sf_fcs != dyn->sf_fcs ||
+             interp->sf_fds != dyn->sf_fds || interp->sf_foo != dyn->sf_foo)) {
+            fprintf(stderr, "  FAIL [%s]: softfloat pointers mismatch interp=(%04x:%08x %04x:%08x op %03x) dyn=(%04x:%08x %04x:%08x op %03x)\n",
+                    tc->name, interp->sf_fcs, interp->sf_fip, interp->sf_fds, interp->sf_fdp, interp->sf_foo,
+                    dyn->sf_fcs, dyn->sf_fip, dyn->sf_fds, dyn->sf_fdp, dyn->sf_foo);
+            errs++;
+        }
+    }
+    if ((tc->check_fpu || tc->check_mmx) && harness_softfloat) {
+        for (int i = 0; i < 8; i++) {
+            if (interp->sf_signexp[i] != dyn->sf_signexp[i] || interp->sf_signif[i] != dyn->sf_signif[i]) {
+                fprintf(stderr, "  FAIL [%s]: softfloat R%d mismatch interp=%04x:%016llx dyn=%04x:%016llx\n",
+                        tc->name, i, interp->sf_signexp[i], (unsigned long long) interp->sf_signif[i],
+                        dyn->sf_signexp[i], (unsigned long long) dyn->sf_signif[i]);
+                errs++;
+            }
+        }
+    }
+    if (tc->check_fpu && !harness_softfloat) {
         if (interp->top != dyn->top || interp->npxc != dyn->npxc) {
             fprintf(stderr, "  FAIL [%s]: FPU TOP/NPXC mismatch interp=(%d,0x%04x) dyn=(%d,0x%04x)\n",
                     tc->name, interp->top, interp->npxc, dyn->top, dyn->npxc);
@@ -1268,7 +1334,7 @@ compare_snapshots(const validate_case_t *tc,
             }
         }
     }
-    if (tc->check_mmx) {
+    if (tc->check_mmx && !harness_softfloat) {
         for (int i = 0; i < 8; i++) {
             if (interp->mm[i] != dyn->mm[i]) {
                 fprintf(stderr, "  FAIL [%s]: MM[%d] mismatch interp=0x%016llx dyn=0x%016llx\n",
@@ -1280,14 +1346,34 @@ compare_snapshots(const validate_case_t *tc,
     if (tc->out_len > 0 && memcmp(interp_mem, dyn_mem, tc->out_len) != 0) {
         fprintf(stderr, "  FAIL [%s]: RAM output mismatch at 0x%08x (%u bytes)\n",
                 tc->name, tc->out_phys, tc->out_len);
-        for (uint32_t i = 0; i < tc->out_len; i += 4) {
+        /* The first differing words of each region (a run of shown
+           words, then the next one at least 64 KB past the last shown) */
+        int      shown = 0, diffs = 0, in_run = 0;
+        uint32_t last = 0;
+        for (uint32_t i = 0; i + 4 <= tc->out_len; i += 4) {
             uint32_t a, b;
             memcpy(&a, interp_mem + i, 4);
             memcpy(&b, dyn_mem + i, 4);
             if (a != b) {
-                fprintf(stderr, "    +0x%02x: interp=0x%08x dyn=0x%08x\n", i, a, b);
+                diffs++;
+                if (in_run >= 8 && i - last >= 0x10000)
+                    in_run = 0;
+                if (in_run < 8 && shown < 32) {
+                    in_run++;
+                    last = i;
+                    char what[200] = "";
+                    if (tc->describe)
+                        tc->describe(i, what, sizeof(what));
+                    fprintf(stderr, "    +0x%02x: interp=0x%08x dyn=0x%08x %s\n", i, a, b, what);
+                    shown++;
+                }
             }
         }
+        if (diffs > shown)
+            fprintf(stderr, "    ... %d differing words in all\n", diffs);
+        if (harness_verbose && tc->describe)
+            summarize_diffs(tc, interp_mem, dyn_mem);
+        (void) last;
         errs++;
     }
     return errs;
@@ -1303,6 +1389,7 @@ compare_snapshots(const validate_case_t *tc,
    mark). The interpreter runs the same passes so both sides see the same
    reset sequence. */
 int harness_dyn_passes = 3;
+int harness_pass       = 0;
 
 static uint8_t *pass_end_ram = NULL;
 
@@ -1316,6 +1403,7 @@ run_passes(const validate_case_t *tc, int use_dynarec, guest_state_snapshot_t *s
         pass_end_ram = malloc(ram_bytes);
 
     for (int pass = 0; pass < harness_dyn_passes; pass++) {
+        harness_pass            = pass;
         harness_keep_code_cache = (pass > 0);
         harness_reset_state();
         tc->setup();
@@ -1327,7 +1415,7 @@ run_passes(const validate_case_t *tc, int use_dynarec, guest_state_snapshot_t *s
                     mem_invalidate_range((uint32_t) pg, (uint32_t) pg + 0xfff);
             }
         }
-        cyc = harness_run(use_dynarec, tc->max_cycles);
+        cyc = harness_run(use_dynarec, harness_max_cycles ? harness_max_cycles : tc->max_cycles);
         if (pass + 1 < harness_dyn_passes)
             memcpy(pass_end_ram, harness_ram_ptr(0), ram_bytes);
     }
@@ -1337,77 +1425,228 @@ run_passes(const validate_case_t *tc, int use_dynarec, guest_state_snapshot_t *s
     return cyc;
 }
 
+const char *harness_only = NULL;
+const char *harness_dump_dir = NULL;
+int         harness_verbose  = 0;
+int         harness_strict   = 0;
+int         harness_sf_nosplit = 0;
+uint64_t    harness_max_cycles = 0;
+
+static void
+dump_window(const validate_case_t *tc, const char *side, const uint8_t *mem)
+{
+    char  path[1024];
+    FILE *f;
+
+    snprintf(path, sizeof(path), "%s/%s.%s.%s.bin", harness_dump_dir, tc->name,
+             harness_softfloat ? "sf" : "default", side);
+    f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "  cannot write %s\n", path);
+        return;
+    }
+    fwrite(mem, 1, tc->out_len, f);
+    fclose(f);
+}
+
+static int
+run_case(const validate_case_t *tc, const char **cur_cpu, uint8_t *interp_mem, uint8_t *dyn_mem)
+{
+    guest_state_snapshot_t snap_interp, snap_dyn;
+
+    if (!*cur_cpu || strcmp(*cur_cpu, tc->cpu_family) != 0) {
+        harness_init_machine(tc->cpu_family, 16);
+        *cur_cpu = tc->cpu_family;
+    }
+
+    /* 1. Run under reference interpreter, 2. under the dynarec: the same
+       passes each, the state of the last one compared */
+    uint64_t cyc_interp = run_passes(tc, 0, &snap_interp, interp_mem);
+    uint64_t cyc_dyn    = run_passes(tc, 1, &snap_dyn, dyn_mem);
+
+    int errs = compare_snapshots(tc, &snap_interp, interp_mem, &snap_dyn, dyn_mem);
+    if (harness_dump_dir) {
+        dump_window(tc, "interp", interp_mem);
+        dump_window(tc, "dyn", dyn_mem);
+    }
+    /* Extra semantic sanity assertions on key fault/FPU tests */
+    if (errs == 0 && strcmp(tc->name, "pm32_paging_pf") == 0) {
+        uint32_t cr2;
+        memcpy(&cr2, dyn_mem + 12, 4);
+        if (cr2 != 0x00400123u) {
+            fprintf(stderr, "  FAIL [%s]: expected CR2=0x00400123, got 0x%08x\n", tc->name, cr2);
+            errs++;
+        }
+    }
+    if (errs == 0 && strcmp(tc->name, "pm32_x87_fpu") == 0) {
+        uint32_t ovf, nanv;
+        memcpy(&ovf, dyn_mem + 0x20, 4);
+        memcpy(&nanv, dyn_mem + 0x24, 4);
+        if (ovf != 0x80000000u || nanv != 0x80000000u) {
+            fprintf(stderr, "  FAIL [%s]: expected indefinite 0x80000000 for overflow/NaN, got 0x%08x/0x%08x\n",
+                    tc->name, ovf, nanv);
+            errs++;
+        }
+    }
+    if (errs == 0 && strcmp(tc->name, "v86_mode") == 0) {
+        uint32_t v86_eflags;
+        memcpy(&v86_eflags, dyn_mem + 8, 4);
+        if ((v86_eflags & 0x00020000u) == 0) {
+            fprintf(stderr, "  FAIL [%s]: expected VM=1 in pushed EFLAGS, got 0x%08x\n", tc->name, v86_eflags);
+            errs++;
+        }
+    }
+    if (tc->post_check) {
+        errs += tc->post_check(tc, "interp", interp_mem);
+        errs += tc->post_check(tc, "dyn", dyn_mem);
+    }
+
+    if (!errs)
+        printf("  PASS [%-22s] cpu=%-11s interp_cyc=%-7llu dyn_cyc=%-7llu\n",
+               tc->name, tc->cpu_family,
+               (unsigned long long) cyc_interp, (unsigned long long) cyc_dyn);
+    return errs;
+}
+
+/* Which x87 instructions the recompiler compiled (codegen.c,
+   CODEGEN_X87_STATS): with the softfloat FPU, every one that ran in a block
+   and that the recompiler has a compiled form of must have been compiled at
+   least once, so a recompiler table that misses one (a bad merge of the
+   escape tables) fails here rather than passing as interpreted code. Known
+   compiled forms: those sf_jit_lookup knows for the handler, and the ones
+   named with --expect-compiled (register forms with an op of their own). */
+typedef int (*harness_opfn_t)(uint32_t fetchdat);
+extern uint32_t                    codegen_x87_stats[2][0x1000];
+extern const harness_opfn_t       *x86_dynarec_opcodes_d8_a32, *x86_dynarec_opcodes_d9_a32, *x86_dynarec_opcodes_da_a32,
+                                  *x86_dynarec_opcodes_db_a32, *x86_dynarec_opcodes_dc_a32, *x86_dynarec_opcodes_dd_a32,
+                                  *x86_dynarec_opcodes_de_a32, *x86_dynarec_opcodes_df_a32;
+extern const void                 *sf_jit_lookup(harness_opfn_t handler);
+const char                        *harness_expect_compiled = NULL;
+int                                harness_x87_stats       = 0;
+
+/* "dd/2" (a memory form, both operand sizes), "ddd1" or "d9c0-d9c7" */
+static int
+x87_expected(int i)
+{
+    const char *p = harness_expect_compiled;
+    const int   op = i & 0x7ff;
+
+    while (p && *p) {
+        unsigned esc, lo, hi, reg;
+        int      n = 0;
+
+        if (sscanf(p, "%2x/%1u%n", &esc, &reg, &n) == 2 && n == 4) {
+            if (op == (int) (((esc & 7) << 8) | (reg << 3)))
+                return 1;
+        } else if (sscanf(p, "%4x-%4x%n", &lo, &hi, &n) == 2 && n == 9) {
+            if ((op >= (int) (lo & 0x7ff)) && (op <= (int) (hi & 0x7ff)) && ((op & 0xff) >= 0xc0))
+                return 1;
+        } else if (sscanf(p, "%4x%n", &lo, &n) == 1 && n == 4) {
+            if (op == (int) (lo & 0x7ff))
+                return 1;
+        } else {
+            fprintf(stderr, "bad --expect-compiled entry at '%s'\n", p);
+            exit(1);
+        }
+        p += n;
+        if (*p == ',')
+            p++;
+    }
+    return 0;
+}
+
+static int
+check_x87_compiled(void)
+{
+    const harness_opfn_t *tables[8] = { x86_dynarec_opcodes_d8_a32, x86_dynarec_opcodes_d9_a32, x86_dynarec_opcodes_da_a32,
+                                        x86_dynarec_opcodes_db_a32, x86_dynarec_opcodes_dc_a32, x86_dynarec_opcodes_dd_a32,
+                                        x86_dynarec_opcodes_de_a32, x86_dynarec_opcodes_df_a32 };
+    int                   errs      = 0;
+
+    for (int i = 0; i < 0x1000; i++) {
+        const uint32_t compiled = codegen_x87_stats[0][i], called = codegen_x87_stats[1][i];
+        const int      esc = (i >> 8) & 7, modrm = i & 0xff;
+        harness_opfn_t handler;
+
+        if (!compiled && !called)
+            continue;
+        handler = tables[esc][((esc == 0) || (esc == 4)) ? (modrm >> 3) : modrm];
+        if (harness_x87_stats)
+            printf("  x87 %s %02x %s%02x: compiled %u, handler %u%s\n", (i & 0x800) ? "o32" : "o16", 0xd8 + esc,
+                   (modrm < 0xc0) ? "/" : "", (modrm < 0xc0) ? (modrm >> 3) : modrm, compiled, called,
+                   sf_jit_lookup(handler) ? " (sf_jit_lookup)" : "");
+        if (!compiled && (sf_jit_lookup(handler) || x87_expected(i))) {
+            fprintf(stderr, "  FAIL: x87 %s %02x %s%02x has a compiled form but was never compiled (%u times left to its handler)\n",
+                    (i & 0x800) ? "o32" : "o16", 0xd8 + esc, (modrm < 0xc0) ? "/" : "",
+                    (modrm < 0xc0) ? (modrm >> 3) : modrm, called);
+            errs++;
+        }
+    }
+    return errs;
+}
+
+/* --only: a comma-separated list of name substrings */
+static int
+name_selected(const char *name, const char *list)
+{
+    while (*list) {
+        const char *end = strchr(list, ',');
+        size_t      len = end ? (size_t) (end - list) : strlen(list);
+
+        for (const char *p = name; len && *p; p++)
+            if (!strncmp(p, list, len))
+                return 1;
+        if (!end)
+            break;
+        list = end + 1;
+    }
+    return 0;
+}
+
 int
 dynarec_run_validation_suite(void)
 {
-    const size_t n        = sizeof(g_validate_cases) / sizeof(g_validate_cases[0]);
-    int          failures = 0;
-    uint8_t      interp_mem[VALIDATE_OUT_MAX];
-    uint8_t      dyn_mem[VALIDATE_OUT_MAX];
-    const char  *cur_cpu = NULL;
+    const size_t           n_base   = sizeof(g_validate_cases) / sizeof(g_validate_cases[0]);
+    const size_t           n_all    = n_base + g_validate_cases_sf_count;
+    const int              mode     = harness_softfloat ? VALIDATE_MODE_SF : VALIDATE_MODE_LEGACY;
+    const validate_case_t *run[64];
+    size_t                 n        = 0;
+    uint32_t               max_out  = 1;
+    int                    failures = 0;
+    const char            *cur_cpu  = NULL;
+    uint8_t               *interp_mem;
+    uint8_t               *dyn_mem;
 
-    printf("Running dynarec CPU validation suite (%zu tests, dynarec vs interpreter, %d passes)...\n", n, harness_dyn_passes);
-    for (size_t i = 0; i < n; i++) {
-        const validate_case_t *tc = &g_validate_cases[i];
-        guest_state_snapshot_t snap_interp, snap_dyn;
+    for (size_t i = 0; i < n_all && n < sizeof(run) / sizeof(run[0]); i++) {
+        const validate_case_t *tc = (i < n_base) ? &g_validate_cases[i] : &g_validate_cases_sf[i - n_base];
 
-        if (tc->out_len > VALIDATE_OUT_MAX) {
-            fprintf(stderr, "  FAIL [%s]: out_len %u > %u\n", tc->name, tc->out_len, VALIDATE_OUT_MAX);
-            failures++;
+        if (tc->modes && !(tc->modes & mode))
             continue;
-        }
-        if (!cur_cpu || strcmp(cur_cpu, tc->cpu_family) != 0) {
-            harness_init_machine(tc->cpu_family, 16);
-            cur_cpu = tc->cpu_family;
-        }
+        if (harness_only && !name_selected(tc->name, harness_only))
+            continue;
+        run[n++] = tc;
+        if (tc->out_len > max_out)
+            max_out = tc->out_len;
+    }
+    interp_mem = malloc(max_out);
+    dyn_mem    = malloc(max_out);
 
-        /* 1. Run under reference interpreter, 2. under the dynarec: the same
-           passes each, the state of the last one compared */
-        uint64_t cyc_interp = run_passes(tc, 0, &snap_interp, interp_mem);
-        uint64_t cyc_dyn    = run_passes(tc, 1, &snap_dyn, dyn_mem);
-
-        int errs = compare_snapshots(tc, &snap_interp, interp_mem, &snap_dyn, dyn_mem);
-        if (tc->post_check) {
-            errs += tc->post_check(tc, "interp", interp_mem);
-            errs += tc->post_check(tc, "dyn", dyn_mem);
-        }
-        /* Extra semantic sanity assertions on key fault/FPU tests */
-        if (errs == 0 && strcmp(tc->name, "pm32_paging_pf") == 0) {
-            uint32_t cr2;
-            memcpy(&cr2, dyn_mem + 12, 4);
-            if (cr2 != 0x00400123u) {
-                fprintf(stderr, "  FAIL [%s]: expected CR2=0x00400123, got 0x%08x\n", tc->name, cr2);
-                errs++;
-            }
-        }
-        if (errs == 0 && strcmp(tc->name, "pm32_x87_fpu") == 0) {
-            uint32_t ovf, nanv;
-            memcpy(&ovf, dyn_mem + 0x20, 4);
-            memcpy(&nanv, dyn_mem + 0x24, 4);
-            if (ovf != 0x80000000u || nanv != 0x80000000u) {
-                fprintf(stderr, "  FAIL [%s]: expected indefinite 0x80000000 for overflow/NaN, got 0x%08x/0x%08x\n",
-                        tc->name, ovf, nanv);
-                errs++;
-            }
-        }
-        if (errs == 0 && strcmp(tc->name, "v86_mode") == 0) {
-            uint32_t v86_eflags;
-            memcpy(&v86_eflags, dyn_mem + 8, 4);
-            if ((v86_eflags & 0x00020000u) == 0) {
-                fprintf(stderr, "  FAIL [%s]: expected VM=1 in pushed EFLAGS, got 0x%08x\n", tc->name, v86_eflags);
-                errs++;
-            }
-        }
-
-        if (errs) {
+    printf("Running dynarec CPU validation suite (%zu tests, dynarec vs interpreter, %d passes, %s x87%s)...\n",
+           n, harness_dyn_passes, harness_softfloat ? "softfloat" : "default",
+           cpu_dyn_accurate_fpu_env ? ", accurate FPU environment" : "");
+    memset(codegen_x87_stats, 0, sizeof(codegen_x87_stats));
+    for (size_t i = 0; i < n; i++) {
+        if (run_case(run[i], &cur_cpu, interp_mem, dyn_mem))
             failures++;
-        } else {
-            printf("  PASS [%-22s] cpu=%-11s interp_cyc=%-7llu dyn_cyc=%-7llu\n",
-                   tc->name, tc->cpu_family,
-                   (unsigned long long) cyc_interp, (unsigned long long) cyc_dyn);
-        }
+    }
+    if ((harness_softfloat || harness_x87_stats) && check_x87_compiled()) {
+        printf("  FAIL [x87 compiled forms]: see above\n");
+        failures++;
+        n++;
     }
 
+    free(interp_mem);
+    free(dyn_mem);
     printf("Validation summary: %zu/%zu passed\n", n - (size_t) failures, n);
     return failures ? 1 : 0;
 }

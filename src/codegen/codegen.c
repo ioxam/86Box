@@ -23,6 +23,22 @@
 #include "codegen_ops_helpers.h"
 #include "codegen_profile.h"
 
+#ifdef CODEGEN_X87_STATS
+/* The validation harness (DYNAREC_BENCH builds): x87 instructions the
+   recompiler compiled ([0]) and left to their handler ([1]) as it made the
+   blocks, by operand size (800h for 32 bits), escape and ModR/M, a memory
+   form's ModR/M as its reg field alone */
+uint32_t codegen_x87_stats[2][0x1000];
+
+static void
+codegen_x87_stat(int interpreted, uint32_t op_32, uint16_t op87)
+{
+    const uint8_t modrm = op87 & 0xff;
+
+    codegen_x87_stats[interpreted][((op_32 & 0x100) << 3) | (op87 & 0x700) | ((modrm < 0xc0) ? (modrm & 0x38) : modrm)]++;
+}
+#endif
+
 #ifdef CODEGEN_PROFILE
 #    include <stdio.h>
 #    include <string.h>
@@ -2093,6 +2109,10 @@ generate_call:
         if (new_pc && is_fpu && !codegen_fpu_pointers_recorded)
             codegen_fpu_record_pointers(ir);
         if (new_pc) {
+#ifdef CODEGEN_X87_STATS
+            if (is_fpu)
+                codegen_x87_stat(0, op_32, op87);
+#endif
             /*An instruction that sets pc itself (-1) is a jump or call,
               whose only store is to the stack, which nothing traps*/
             if ((new_pc != -1) && codegen_smi_exits() && codegen_ir_stores(ir, first_uop)) {
@@ -2233,6 +2253,11 @@ codegen_skip:
         ir->uops[pc_uop].imm_data = mmx_pc; /*No handler to move pc on*/
     else if (!is_fpu || lock_illegal || codegen_fetch_walk_deferred || !codegen_fpu_sf(block, ir, op, fetchdat, op_ea_seg, op_pc + pc_off))
         uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
+#ifdef CODEGEN_X87_STATS
+    /*Left to its handler when the call is all there is*/
+    if (is_fpu)
+        codegen_x87_stat((ir->uops[ir->wr_pos - 1].type & UOP_MASK) == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK), op_32, op87);
+#endif
     if (!is_fpu)
         codegen_fpu_sf_reset();
     /*The interpreted loop's RF handling after the op (RSM and LOADALL386

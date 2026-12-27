@@ -83,6 +83,8 @@ if(DYNAREC)
     target_link_libraries(86Box dynarec cgt)
 
     if((DYNAREC_BENCH OR TIMING_TESTS) AND (ARCH STREQUAL "x86_64" OR ARCH STREQUAL "arm64"))
+        # What the validation harness checks was compiled (codegen.c)
+        target_compile_definitions(dynarec PRIVATE CODEGEN_X87_STATS)
         add_subdirectory(tests)
     endif()
 endif()
