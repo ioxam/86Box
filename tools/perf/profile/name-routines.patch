@@ -1,0 +1,156 @@
+diff --git a/src/codegen/codegen_allocator.c b/src/codegen/codegen_allocator.c
+index c65cc91ac..c20d6b32e 100644
+--- a/src/codegen/codegen_allocator.c
++++ b/src/codegen/codegen_allocator.c
+@@ -98,6 +98,23 @@ int codegen_allocator_usage = 0;
+ #    define CODEGEN_ALLOCATOR_MAX_POOL_BYTES (2ull * 1024 * 1024 * 1024)
+ #endif
+ 
++/*For profiles only, not part of 86Box: JIT_MAP=<file> gets the address and name of every shared routine*/
++void
++codegen_profile_name(const char *name, int nr, const void *p)
++{
++    static FILE *f;
++    const char  *map = getenv("JIT_MAP");
++
++    if (!map || !p)
++        return;
++    if (!f && (f = fopen(map, "w")))
++        fprintf(f, "%p pool %u %u\n", (void *) mem_block_alloc, MEM_BLOCK_NR, MEM_BLOCK_SIZE);
++    if (f) {
++        fprintf(f, "%p %s[%i]\n", p, name, nr);
++        fflush(f);
++    }
++}
++
+ void
+ codegen_allocator_init(void)
+ {
+diff --git a/src/codegen/codegen_backend_arm64.c b/src/codegen/codegen_backend_arm64.c
+index cc4a32acf..4d196cb9e 100644
+--- a/src/codegen/codegen_backend_arm64.c
++++ b/src/codegen/codegen_backend_arm64.c
+@@ -2871,8 +2871,58 @@ codegen_backend_init(void)
+     for (int kind = 0; kind < CODEGEN_LINK_KINDS; kind++)
+         build_link_direct_routine(block, kind);
+     build_link_set_routine(block, LINK_SET_DIRECT);
++    /*For profiles only: JIT_CAL=<n> puts n (0 to 64, even) one-cycle steps, each waiting for the one before, in front of every direct jump*/
++    if (getenv("JIT_CAL")) {
++        const int n = atoi(getenv("JIT_CAL")) & 0x7e;
++
++        for (int kind = 0; kind < CODEGEN_LINK_KINDS; kind++) {
++            codegen_alloc(block, 4 * 66);
++            void *stub = &block_write_data[block_pos];
++            for (int i = 0; i < 65; i++, block_pos += 4) /*B over the steps not wanted, then EOR X0, X0, #1*/
++                *(uint32_t *) &block_write_data[block_pos] = i ? 0xd2400000u : (0x14000000u | (uint32_t) (1 + 64 - n));
++            host_arm64_B(block, codegen_link_direct_rout[kind]);
++            codegen_link_direct_rout[kind] = stub;
++        }
++    }
+ #    endif
+ 
++    {
++        extern void codegen_profile_name(const char *name, int nr, const void *p);
++#    define NAME(x) codegen_profile_name(#x, 0, codegen_##x)
++#    define NAMES(x)                                                        \
++        for (unsigned i = 0; i < sizeof(codegen_##x) / sizeof(void *); i++) \
++        codegen_profile_name(#x, i, ((void **) codegen_##x)[i])
++        NAME(mem_load_byte);
++        NAME(mem_load_word);
++        NAME(mem_load_long);
++        NAME(mem_load_word_ea);
++        NAME(mem_load_long_ea);
++        NAME(mem_load_quad);
++        NAME(mem_load_single);
++        NAME(mem_load_double);
++        NAME(mem_store_byte);
++        NAME(mem_store_word);
++        NAME(mem_store_long);
++        NAME(mem_store_quad);
++        NAME(mem_store_single);
++        NAME(mem_store_double);
++        NAME(fp_round);
++        NAME(fp_round_quad);
++        NAME(gpf_rout);
++        NAME(ss_rout);
++        NAME(exit_rout);
++        NAME(link_miss_rout);
++        NAMES(exit_charged);
++        NAMES(gpf_charged);
++        NAMES(ss_charged);
++        NAMES(load_seg_rout);
++        NAMES(rep_rout);
++        NAMES(retf_rout);
++        NAMES(call_far_rout);
++        NAMES(link_rout);
++        NAMES(link_direct_rout);
++    }
++
+     codegen_allocator_written(block_write_data, block_pos);
+     block_write_data = NULL;
+ 
+diff --git a/src/codegen/codegen_backend_x86-64.c b/src/codegen/codegen_backend_x86-64.c
+index e5f7d4e91..a018ea17c 100644
+--- a/src/codegen/codegen_backend_x86-64.c
++++ b/src/codegen/codegen_backend_x86-64.c
+@@ -3025,8 +3025,60 @@ codegen_backend_init(void)
+         build_link_routine(block, is_short);
+     for (int kind = 0; kind < CODEGEN_LINK_KINDS; kind++)
+         build_link_direct_routine(block, kind);
++    /*For profiles only: JIT_CAL=<n> puts n (0 to 64, even) one-cycle steps, each waiting for the one before, in front of every direct jump*/
++    if (getenv("JIT_CAL")) {
++        const int n = atoi(getenv("JIT_CAL")) & 0x7e;
++
++        for (int kind = 0; kind < CODEGEN_LINK_KINDS; kind++) {
++            codegen_alloc(block, 4 * 64 + 16);
++            void *stub = rx_here();
++            codegen_addbyte(block, 0xe9); /*JMP over the steps not wanted*/
++            codegen_addlong(block, 4 * (64 - n));
++            for (int i = 0; i < 64; i++)
++                codegen_addlong(block, 0x01f08348); /*XOR RAX, 1*/
++            host_x86_JMP(block, codegen_link_direct_rout[kind]);
++            codegen_link_direct_rout[kind] = stub;
++        }
++    }
+ #    endif
+ 
++    {
++        extern void codegen_profile_name(const char *name, int nr, const void *p);
++#    define NAME(x) codegen_profile_name(#x, 0, codegen_##x)
++#    define NAMES(x)                                                        \
++        for (unsigned i = 0; i < sizeof(codegen_##x) / sizeof(void *); i++) \
++        codegen_profile_name(#x, i, ((void **) codegen_##x)[i])
++        NAME(mem_load_byte);
++        NAME(mem_load_word);
++        NAME(mem_load_long);
++        NAME(mem_load_word_ea);
++        NAME(mem_load_long_ea);
++        NAME(mem_load_quad);
++        NAME(mem_load_single);
++        NAME(mem_load_double);
++        NAME(mem_store_byte);
++        NAME(mem_store_word);
++        NAME(mem_store_long);
++        NAME(mem_store_quad);
++        NAME(mem_store_single);
++        NAME(mem_store_double);
++        NAME(mem_store_byte_tracked);
++        NAME(mem_store_word_tracked);
++        NAME(mem_store_long_tracked);
++        NAME(gpf_rout);
++        NAME(ss_rout);
++        NAME(exit_rout);
++        NAMES(exit_charged);
++        NAMES(gpf_charged);
++        NAMES(ss_charged);
++        NAMES(load_seg_rout);
++        NAMES(rep_rout);
++        NAMES(retf_rout);
++        NAMES(call_far_rout);
++        NAMES(link_rout);
++        NAMES(link_direct_rout);
++    }
++
+     block_write_data = NULL;
+ 
+     asm(
