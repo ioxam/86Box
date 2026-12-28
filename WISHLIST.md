@@ -14,11 +14,14 @@ When a point changes, update its status and add a line to the log at the end. Po
 
 Only points that can bring clearly more than a few percent in a real program are kept here (decided 2026-12-26).
 
-From new profiles of upstream `2b487e162` plus S34 of 27 December 2026: 11 programs on both hosts, at normal speed and with no limit. M6 = Apple M6 (macOS, ARM64), 9950X3D = Ryzen 9 9950X3D (Linux, x86-64).
+From new profiles of upstream `2b487e162` plus S34 of 27 December 2026: 11 programs at normal speed and with no limit. M6 = Apple M6 (macOS 27, ARM64), 9950X3D = Ryzen 9 9950X3D (Ubuntu 26.04, x86-64), 3970X = Threadripper 3970X (Win11, x86-64). All figures are speed with no limit, higher is better.
 
-| | What | Why it is on the list | M6 | 9950X3D | Work / risk | Status |
-|---|---|---|---|---|---|---|
-| S34 | Writes to VGA memory in DOS games | every write goes through two or three C functions | measured, no limit: Doom +24% fps, Quake III 0% | measured, no limit: Doom +28% fps, Quake III -0.8% | medium / medium | sent: [#10518](https://github.com/86Box/86Box/pull/10518) |
+| | What | Why it is on the list | M6 | 9950X3D | 3970X | Work / risk | Status |
+|---|---|---|---|---|---|---|---|
+| S34 | Writes to VGA memory in DOS games | every write went through three C functions | Doom +19%, Duke Nukem 3D +14%, Keen 4 story +5% | +26%, +19%, +6% | +30%, +25%, +18% | medium / medium | sent: [#10518](https://github.com/86Box/86Box/pull/10518). At normal speed Doom needs 20% less processor time on the 9950X3D and the 3970X, and 34% less energy on the M6 |
+| S40 | 386 PCs: breakpoint test, page tables and timer in the 386 core | the 386 runs without the recompiler, so each instruction pays for these | Doom +33%, DOS prompt with EMM386 +59% | +16%, +46% | +9%, +39% | small / small | written and checked, not sent. On CGA, Hercules and PCjr cards the guest's time can shift by a few cycles now and then |
+| S41 | Loading segment registers in real mode | DOS and the BIOS do it all the time | Pentium II, DOS prompt +9% | +8% | +12% | small / small | written and checked, not sent. Quake the same |
+| S42 | The DOS prompt on a Pentium II | the 3970X does not hold full speed there | with S41 together +20% | +21% | +33%, from 83 to 110% of real speed | medium / medium | trial written, not yet checked by a second reviewer |
 
 Jumps between blocks are still the largest single cost we could work on (M6 17-29%, 9950X3D 15-20%, less in MP3), but our tries showed that the ways we know bring 1-4% (7-Zip up to 7% in a small test on the 9950X3D), so there is no new point for them.
 
@@ -31,7 +34,7 @@ Jumps between blocks are still the largest single cost we could work on (M6 17-2
 
 ## 2. Bugs and accuracy
 
-Only points we can finish without old hardware (decided 2026-12-26).
+Only points we can finish without old hardware (decided 2026-12-26), except A25 and A32, which wait for measurements on our own old PC.
 
 ### Bugs
 
@@ -40,17 +43,20 @@ A21 to A24 were found on 2026-12-27 by six reviewers who read the code of our pu
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
 | A24 | Interrupts: one of two devices on an edge-triggered line clears the other's request | the line would stay high on a real controller. A14 ([#10412](https://github.com/86Box/86Box/pull/10412)) covers only devices that don't hold the line | small, but needs the interrupt and timing checks again | open, low priority: shown in a small test only; no machine known that meets it |
-| A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler | it is on by default, but only the interpreter does it. 13% of the pixels in 35 recorded Voodoo 1/2 scenes differ from the interpreter for this reason alone, on ARM64 and x86-64 | medium, both recompilers; costs some speed | open, reproduced on both hosts |
-| A26 | Voodoo3/Banshee: the 4x4 screen filter reads and writes past its line buffers | the buffers hold 2048 pixels, an overlay can be 4096 wide | small | open. Reading past the end is reproduced in a test at 2048 pixels, writing is only read in the code |
-| A19 | 86Box crashes at start with an IBM 8514/A beside an S3 ViRGE (PCI) or the Bochs card | the 8514/A is an add-on card that works next to a normal VGA card, and the display settings offer it that way. Reproduced on both hosts; next to a Trident TGUI9400CXi it works. On the M6 the crash report shows the 8514/A code used before it is connected to the main card (`svga->dev8514` is empty in `ibm8514_accel_in()`) | small | open, low priority: a rare pair of cards. First find out why only some cards are affected |
+| A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler | it is on by default, but only the interpreter does it. 13% of the pixels in 35 recorded Voodoo 1/2 scenes differ from the interpreter for this reason alone, on ARM64 and x86-64 | medium, both recompilers; costs up to 5% on the pixels it changes | fixed locally, waiting for a comparison with real Voodoo 1 and 2 cards |
+| A27 | Voodoo3/Banshee: the status register stays busy for ever after a 3D command through the second command FIFO | `banshee_status()` does not add `cmd_written_fifo_2`, while the count of finished commands has it. The Voodoo 1/2 code adds it. Reproduced in a test on both hosts, with and without [#10585](https://github.com/86Box/86Box/pull/10585) | one line | open. No program known that sends 3D commands through that FIFO |
 | A20 | S3 86C801: the same start does not always end the same | a DOS test started from the same state should end the same each time. On this card one part (mode X with a split screen) now and then reads back other video memory: 6 of 69 runs of unchanged master on the two hosts. Guest time and some pictures also vary, there and on several other S3 cards (86C805, Vision, Trio). Guess from reading the code: the card draws in a thread of its own, and the guest sees how far that thread is | small to find the cause | open, low priority: no real program known that suffers. First repeat only that part until it shows |
+| A28 | 24 and 32-bit colour: with rows longer than 4096 bytes the right side can keep old pixels | the drawing code looks at two pages of changed memory, but a row can touch three. Shown in a test | small | open |
+| A29 | Voodoo3/Banshee: an overlay that points past the video memory makes 86Box read past the end of a table | shown in a test: address 1001000h with 16 MB | one line | open. No program known that does it |
+| A30 | A RapidCAD with the recompiler stops with POST error 103 | seen on 8 PS/2 and other boards at 25 to 40 MHz. The settings window offers the recompiler for it | small to find the cause | open, reproduced |
+| A31 | Compaq's own diagnostics report processor errors on the Portable III 386 | 105-13 (no interrupt from the failsafe timer), 109-02 (clock rollover), 110-03 (timer 2 does not load). A real PC should pass them | small each | open, reproduced with Compaq's disk 8.00. First find out which are faults of 86Box |
 
 ### Accuracy and checks
 
 | | What | Why it is on the list | Size | Status |
 |---|---|---|---|---|
-| A4 | Three CPU differences: IRET loads FLAGS bit 15; 16-bit SHLD/SHRD by 17-31; DR7 bit 10 on the 386/486 | read in the code, then compared with results recorded on a real 386 | small | all reproduced and fixed. SHLD/SHRD and DR7 are not sent; since 2026-12-25 we have DOS machines with a 386 and a 486 to test them in. IRET, on all processors: not sent, kept local |
-| A9 | More differences from the real 386: LOCK on instructions that can't take it (3,500 of 1.34 million cases), POPAD's upper half of ESP, 32-bit returns past 64 KB, stack wraps | found by running 1.34 million cases recorded on a real 386 ([SingleStepTests](https://github.com/SingleStepTests/80386)); the LOCK check was switched off in the 386 code on purpose, so find out why first | small each | open: the right results are in those recordings, and since 2026-12-25 we have a DOS machine with a 386 to test in |
+| A9 | More differences from the real 386 | found by running 1.34 million cases recorded on a real 386 ([SingleStepTests](https://github.com/SingleStepTests/80386)). LOCK is sent: [#10595](https://github.com/86Box/86Box/pull/10595), wrong cases with a LOCK 3,586 to 4. The stack limits are merged ([#10577](https://github.com/86Box/86Box/pull/10577)). Left: POPAD's upper half of ESP and 32-bit returns past 64 KB | small | the two left are fixed locally, low priority: no program known that depends on them |
+| A32 | Pentium and Pentium MMX: instruction timing | in more than 20 places the timing differs from Intel's documents, for example: FDIV always takes 39 cycles, EMMS is marked as a guess, shifts by CL take 1 cycle instead of 4, a wrongly predicted branch costs nothing. In some places the documents disagree with each other | large | waiting for measurements on a real Pentium MMX 233; the program for them is in work |
 | A16 | Check our speed work once `version/next` and master are merged | the two branches differ by more than 190 commits each, and [#10359](https://github.com/86Box/86Box/pull/10359) (per-CPU state, for `version/next`) moves the code S18 changes: `cpu.h`, `mem.c`, both recompiler backends. A wrong merge could cost speed or break the limit tests without anyone noticing; look first at the two status bits (CPU_STATUS_NOTWIDE0DS/SS) and the `_hi` lookup tables | small | waiting for that merge. Then: recompiler checks, timing tests, random programs on all CPU families, DOS machines, one speed run on both hosts. Read 2026-12-26 (not built or run): 33 of our 39 changes are in `version/next`, and #10359 keeps them all with one emulated CPU. Two things to check: S23 (#10459) will not compile after the merge until six names are changed, and on ARM64 with the softfloat FPU a compiled FNSTSW AX (#10285) reads the upper half of EAX from the wrong place |
 
 ## 3. Done
@@ -59,6 +65,16 @@ All our pull requests to the project, newest first; every one of them is merged.
 
 | PR | Type | Point | What | Why | Result | Merged |
 |---|---|---|---|---|---|---|
+| [#10586](https://github.com/86Box/86Box/pull/10586) | Fix | – | 8514/A: draw the whole picture after a mode change | old text or the previous picture stayed on the screen until a program drew there | wrong pictures after a switch 16 of 16 to 0, on three hosts | 2026-12-28 |
+| [#10585](https://github.com/86Box/86Box/pull/10585) | Fix | – | Voodoo3/Banshee: stay busy while triangles wait to be drawn | the card could say idle too early, so a program read old pixels | idle too early in more than half of 800 test rounds, now never, on three hosts; same speed | 2026-12-28 |
+| [#10584](https://github.com/86Box/86Box/pull/10584) | Fix | A26 | Voodoo3/Banshee: screen filters at the edges of an overlay | line buffers too small for wide overlays; pixels left over from earlier lines | 20,000 random lines: 0 wrong. Quake III with the 2x2 filter, no limit: 0% on the M6, +5% on the 9950X3D, +9% on the 3970X | 2026-12-28 |
+| [#10583](https://github.com/86Box/86Box/pull/10583) | Fix | A4 | DR7 bit 10 on the 386 and 486 | fixed at 1 only from the Pentium on, but 86Box did it on all | right on 48 processor types, compared with the makers' documents | 2026-12-28 |
+| [#10582](https://github.com/86Box/86Box/pull/10582) | Fix | – | SiS 6306: 16-colour modes after a 256-colour mode | words and dwords went past the four planes | 9 of 31 orders of modes wrong before, now 0 | 2026-12-28 |
+| [#10581](https://github.com/86Box/86Box/pull/10581) | Fix | A19 | Crash with an 8514/A or XGA next to some video cards | the card's reset lost the link to the 8514/A | 26 setups crashed on three hosts, now none | 2026-12-28 |
+| [#10580](https://github.com/86Box/86Box/pull/10580) | Fix | A4 | 16-bit SHLD and SHRD by 17 to 31 on the 386 | a real 386 shifts the source in a second time | 7,274 of 1.34 million cases recorded on a real 386 are right now, none got worse | 2026-12-28 |
+| [#10578](https://github.com/86Box/86Box/pull/10578) | Fix | A4 | IRET leaves FLAGS bit 15 clear | the bit is reserved and always 0, IRET loaded it from the stack | 8 of 8 cases wrong on 16 processor types, now 0 | 2026-12-28 |
+| [#10577](https://github.com/86Box/86Box/pull/10577) | Fix | A9 | PUSHA and POPA test the stack limit | they wrote and read past the end of the stack segment, on every processor | 4,517 of 30,000 random cases wrong, now 0, on three hosts | 2026-12-28 |
+| [#10575](https://github.com/86Box/86Box/pull/10575) | Fix | – | 286: exception 13, not 12, for the stack in real mode | recordings of a real 80286 have 13 in all 630 cases | now as recorded | 2026-12-28 |
 | [#10553](https://github.com/86Box/86Box/pull/10553) | Fix | A23 | Voodoo3/Banshee: video shown without scaling | the colour key was tested on one pixel for the whole line, so the video covered other windows or went missing; with the filter on, a line got the colour of its first pixel | 260,000 random lines: 0 wrong | 2026-12-28 |
 | [#10552](https://github.com/86Box/86Box/pull/10552) | Fix | A21, A22 | Voodoo recompilers: rarely used drawing modes, seven on ARM64 and pattern stipple on x86-64 | they drew other pixels than the interpreter | about 690 million random pixels on each host: 0 wrong (M6 together with A11). Quake III, Unreal and 3DMark2000 don't use these modes | 2026-12-28 |
 | [#10551](https://github.com/86Box/86Box/pull/10551) | Fix | A11 | Voodoo on ARM64: round texture coordinates as on x86-64 | 4-19% of the textured pixels differed slightly | the broken text in Star Wars: Shadows of the Empire is right on the M6 | 2026-12-28 |
@@ -157,3 +173,7 @@ All our pull requests to the project, newest first; every one of them is merged.
 - 2026-12-27: S39 (#10528) and A18 (#10527) merged. A21 to A24 added from a blind review of our own code; A21, A22 and A23 begun. Bugs have a table of their own now.
 - 2026-12-28: A11 (#10551), A21 and A22 (#10552) and A23 (#10553) sent.
 - 2026-12-28: A11 (#10551), A21 and A22 (#10552) and A23 (#10553) merged.
+- 2026-12-28: ten fixes sent and merged the same day: #10575, #10577, #10578 and #10580 to #10586. A4, A19 and A26 are done. A27 added.
+- 2026-12-28: the LOCK fix of A9 sent (#10595). The exception for LOCK with registers, made in 2024 for Compaq's TEST, is no longer needed: the real fault was in MOV EAX,DR6 and is fixed upstream since October 2026.
+- 2026-12-28: S34 (#10518) extended to 16-colour modes and ISA cards, tested on 158 video cards and 37 boards, new figures posted.
+- 2026-12-28: S40, S41 and S42 added: written, not sent. A28 to A32 added, found while testing. From today on a Windows 11 PC (Threadripper 3970X) is part of the tests.
