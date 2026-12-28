@@ -26,14 +26,14 @@ Slots used: 3 of 4 PCI (ViRGE, Voodoo, network), 1 of 3 ISA (sound).
 
 ### The two processors
 
-From Intel's Pentium Specification Update, order number 242480-041, January 1999. 86Box has the same chip versions.
+From Intel's Pentium Specification Update, order number 242480-041, January 1999 (link in [hw_docs.md](hw_docs.md#processors)). 86Box has the same chip versions.
 
 | Processor | Marking | Version (CPUID) | Stepping | Bus and ratio | Core voltage |
 |---|---|---|---|---|---|
 | Pentium MMX 233 | SL27S | 543h | xB1 | 66 MHz x 3.5 | 2.7 to 2.9 V |
 | Pentium 200 | SY045 | 52Ch | cC0 | 66 MHz x 3.0 | VRE, the higher of the two standard ranges |
 
-Jumpers, from pages 9 and 10 of the board's manual 3.11. It is for revision 3.1; on another revision compare with the print on the board first.
+Jumpers, from pages 9 and 10 of the board's manual 3.11 (link in [hw_docs.md](hw_docs.md#boards)). It is for revision 3.1; on another revision compare with the print on the board first.
 A wrong voltage can destroy the processor. Always with the power off.
 
 | Processor | JP8 | JP9 | JP10 | JP11 | JP12 | Voltage |
