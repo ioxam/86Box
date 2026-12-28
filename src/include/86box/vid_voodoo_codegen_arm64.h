@@ -889,6 +889,7 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_UQADD_V16B(d, n, m) (0x6E200C00 | Rm(m) | Rn(n) | Rd(d))
 /* USQADD Hd, Hn -- add a signed value to an unsigned one, saturate to 0..0xFFFF */
 #define ARM64_USQADD_H(d, n)      (0x7E603800 | Rn(n) | Rd(d))
+#define ARM64_USQADD_V8B(d, n)    (0x2E203800 | Rn(n) | Rd(d))
 #define ARM64_UQSUB_V4H(d, n, m)  (0x2E602C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_UQSUB_V8B(d, n, m)  (0x2E202C00 | Rm(m) | Rn(n) | Rd(d))
 
@@ -1054,6 +1055,8 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_CMGE_V4H(d, n, m)    (0x0E603C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_CMEQ_V4H_ZERO(d, n)  (0x0E609800 | Rn(n) | Rd(d))
 #define ARM64_CMGT_V4H_ZERO(d, n)  (0x0E608800 | Rn(n) | Rd(d))
+/* All ones where Vn & Vm is not 0 */
+#define ARM64_CMTST_V8B(d, n, m)   (0x0E208C00 | Rm(m) | Rn(n) | Rd(d))
 
 /* ========================================================================
  * Section 29: NEON Load / Store
@@ -1273,6 +1276,10 @@ typedef union {
  * k = 2, q = 7 for red and blue and k = 4, q = 6 for green. This is d, for 2x2 and 4x4,
  * by y & 3 and x & 3, for the four colours, twice to load it from any x on. */
 static uint8_t dither_add[2][4][8][4];
+
+/* For blocks with dither subtraction: what that adds to blue, green and red, signed,
+ * and the value of dither_add[] */
+static uint8_t dithersub_add[2][4][8][4];
 
 static voodoo_neon_reg_t alookup[257];
 static voodoo_neon_reg_t aminuslookup[256];
@@ -1916,6 +1923,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         || (a_other_used && a_sel == A_SEL_ITER_A) || (a_local_used && cca_localselect == CCA_LOCALSELECT_ITER_A) || fog_alpha;
     const int blend_used     = voodoo_codegen_blend_used(params);
     const int alpha_plane    = blend_used && (params->fbzMode & FBZ_ALPHA_ENABLE);
+    const int dither_used    = (params->fbzMode & FBZ_RGB_WMASK) && dither;
+    const int dithersub_used = voodoo_codegen_dithersub_used(voodoo, params);
     int       vec_color0     = 0;
     int       vec_color1     = 0;
     int       vec_one        = 0;
@@ -1992,15 +2001,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         USE_CONST(21, aminuslookup);
     if (blend_used)
         USE_CONST(26, rgb565);
-    if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
-        USE_CONST(17, dither_add[dither2x2 ? 1 : 0]);
+    if (dither_used) {
         /* Shifts for the lanes blue, green, red, alpha: 257 * c to k * c + (c >> q), and
          * the results to their places in RGB565 */
         vec_dither_in  = NEW_VEC();
         vec_dither_out = NEW_VEC();
-        vec_dither_add = NEW_VEC();
         USE_VEC_CONST(vec_dither_in, 0xfff0fff9fffafff9ULL);
         USE_VEC_CONST(vec_dither_out, 0xfff000070001fffcULL);
+    }
+    if (dither_used || dithersub_used) {
+        USE_CONST(17, dithersub_used ? dithersub_add[dither2x2 ? 1 : 0] : dither_add[dither2x2 ? 1 : 0]);
+        vec_dither_add = NEW_VEC();
     }
     if (depth_used)
         vec_depth = NEW_VEC();
@@ -2106,7 +2117,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         if (vec_const_count & 1)
             addlong(ARM64_LDR_D(vec_const_regs[vec_const_count - 1], 16, (const_count + vec_const_count - 1) * 8));
     }
-    if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
+    if (vec_dither_add) {
         /* The four values of this line, first the one for x */
         addlong(ARM64_UBFIZ(4, 3, 5, 2));
         addlong(ARM64_BFI(4, 2, 2, 2));
@@ -3453,6 +3464,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addlong(ARM64_LDRH_REG_LSL1(6, 8, col_x));
             addlong(ARM64_LDR_S_UXTW2(4, 26, 6));
         }
+        if (dithersub_used) {
+            /* The sum with saturation, but 0 stays 0 */
+            addlong(ARM64_CMTST_V8B(16, 4, 4));
+            addlong(ARM64_AND_V(16, 16, vec_dither_add));
+            addlong(ARM64_USQADD_V8B(4, 16));
+        }
 
         /* v3 = src * factor and v1 = dest * factor, the product rounded as
          * codegen_blend_round() has it. Factor 255 gives the colour back and
@@ -3599,12 +3616,18 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
     if (params->fbzMode & FBZ_RGB_WMASK) {
         if (dither) {
+            int add_reg = vec_dither_add;
+
+            if (dithersub_used) {
+                add_reg = 3;
+                addlong(ARM64_DUP_V8B_LANE(add_reg, vec_dither_add, 3));
+            }
             /* v0 = 257 * c, from which come k * c + (c >> q) and c >> 4 */
             addlong(ARM64_ZIP1_V8B(0, 0, 0));
             addlong(ARM64_USHL_V4H(1, 0, vec_dither_in));
             addlong(ARM64_USHR_V4H(0, 0, 12));
             addlong(ARM64_SUB_V4H(1, 1, 0));
-            addlong(ARM64_UADDW_8H_8B(1, 1, vec_dither_add));
+            addlong(ARM64_UADDW_8H_8B(1, 1, add_reg));
             /* Results from bit 4 on: clear the rest, move them to their places */
             addlong(ARM64_BIC_V4H_IMM(1, 0xf));
             addlong(ARM64_USHL_V4H(1, 1, vec_dither_out));
@@ -4018,7 +4041,8 @@ voodoo_get_block(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *stat
  *    - bilinear_lookup[512]: 4-corner bilinear filter weights, precomputed
  *      for all 256 possible sub-texel positions (16 x 16 fractional grid)
  *    - reciprocal_log2[256]: the LOD term of 1 / W
- *    - dither_add[]: what a pixel's position adds in the dithering
+ *    - dither_add[], dithersub_add[]: what a pixel's position adds in the
+ *      dithering and in its subtraction
  *
  * These tables are stored in regular (non-executable) memory and accessed
  * by the JIT code via pointer registers loaded in the prologue.
@@ -4087,6 +4111,11 @@ voodoo_codegen_init(voodoo_t *voodoo)
             for (int c = 0; c < 4; c++) {
                 dither_add[0][y][x][c] = add_4x4[y][x & 3];
                 dither_add[1][y][x][c] = add_2x2[y & 1][x & 1];
+            }
+            for (int c = 0; c < 2; c++) {
+                dithersub_add[c][y][x][0] = dithersub_add[c][y][x][2] = voodoo_codegen_dithersub_rb(c, y, x);
+                dithersub_add[c][y][x][1]                             = voodoo_codegen_dithersub_g(c, y, x);
+                dithersub_add[c][y][x][3]                             = dither_add[c][y][x][0];
             }
         }
     }

@@ -1019,6 +1019,30 @@ voodoo_codegen_blend_used(const voodoo_params_t *params)
     return src_afunc != AFUNC_AONE || dest_afunc != AFUNC_AZERO || voodoo_codegen_alpha_written(params);
 }
 
+/*Whether a block has to take the dithering off the destination colour before it blends.*/
+static inline int
+voodoo_codegen_dithersub_used(const voodoo_t *voodoo, const voodoo_params_t *params)
+{
+    if (!voodoo->dithersub_enabled || !dithersub || !voodoo_codegen_blend_used(params))
+        return 0;
+    return dest_afunc != AFUNC_AZERO || src_afunc == AFUNC_A_COLOR || src_afunc == AFUNC_AOM_COLOR;
+}
+
+/*For the colours of an RGB565 pixel the tables dithersub_rb and dithersub_g, and those for 2x2, add a value that only
+  depends on the position, from -3 to 5 for red and blue and from -1 to 3 for green. The sum is limited to 0xff, and 0
+  stays 0. These two give the value, taken from a colour in the middle.*/
+static inline int
+voodoo_codegen_dithersub_rb(int is_2x2, int y, int x)
+{
+    return (is_2x2 ? dithersub_rb2x2[0x84][y & 1][x & 1] : dithersub_rb[0x84][y & 3][x & 3]) - 0x84;
+}
+
+static inline int
+voodoo_codegen_dithersub_g(int is_2x2, int y, int x)
+{
+    return (is_2x2 ? dithersub_g2x2[0x82][y & 1][x & 1] : dithersub_g[0x82][y & 3][x & 3]) - 0x82;
+}
+
 /*Whether a block needs the combined alpha: for the alpha test, the blend factors or the alpha planes.*/
 static inline int
 voodoo_codegen_combined_alpha_used(const voodoo_params_t *params)

@@ -90,6 +90,13 @@ static __m128i xmm_stw_round;   // = 1 << 13 for S and T, half a unit of what th
 static __m128i xmm_w_depth;     // = 0x41f000, see codegen_w_depth()
 static __m128i xmm_dither_d[2][4][4]; // d by [2x2][Y][X]
 
+/*The dither subtraction adds a value of the position to a colour c, but 0 stays 0. An RGB565 pixel has no other c below 8
+  (green 4), so this is max(c - low, 0) + min(c, low + value), where low + value is never negative.*/
+#define DITHERSUB_LOW_RB 3
+#define DITHERSUB_LOW_G  1
+static __m128i xmm_dithersub[2][4][4]; // low + value by [2x2][Y][X]
+static __m128i xmm_dithersub_low;      // = low
+
 static uint32_t i_00_ff_w[2] = { 0, 0xff };
 
 /*The bilinear filter needs the texel right of the sampled one. At the edge of the texture that one is not next to it
@@ -1140,7 +1147,7 @@ codegen_texture_edges(uint8_t *code_block, voodoo_state_t *state, int block_pos,
     RDI            state
     R15            params
     R10            the address of alookup, see VOODOO_CONST
-    R13            the row of the dither matrix
+    R13            the row of the dither matrix, for the dithering and its subtraction
     R12            aux_mem
     R9             X, if a buffer is linear
     R11            the position in tiles, if a buffer is tiled
@@ -1193,6 +1200,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     const int any_x      = any_tiled ? 11 : 9;
     /*fb_mem is in the one of R9 and R11 that holds no position. If both do, RSI gets it when the texture fetch is done.*/
     const int fb_mem_reg = (any_linear && any_tiled) ? 6 : (any_tiled ? 9 : 11);
+
+    const int dithersub_used = voodoo_codegen_dithersub_used(voodoo, params);
 
     /*Whether the colour in XMM0 can be below 0 or above 0xff*/
     int rgb_below;
@@ -1280,7 +1289,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0xb8 | (10 & 7));
     addquad((uint64_t) (uintptr_t) &alookup);
 
-    if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
+    if (((params->fbzMode & FBZ_RGB_WMASK) && dither) || dithersub_used) {
         /*R13 = the row of the dither matrix*/
         addbyte(0x45); /*MOV R13D, R14D*/
         addbyte(0x89);
@@ -2895,6 +2904,37 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addbyte(0xa4);
         addbyte(0x82);
         addlong(VOODOO_CONST(rgb565));
+        if (dithersub_used) {
+            /*EBP = the column of the dither matrix, twice. The dithering uses it, too.*/
+            addbyte(0x43); /*LEA EBP, [any_x+any_x]*/
+            addbyte(0x8d);
+            addbyte(0x2c);
+            addbyte(0x00 | ((any_x & 7) * 9));
+            addbyte(0x83); /*AND EBP, 6*/
+            addbyte(0xe5);
+            addbyte(0x06);
+            addbyte(0x66); /*MOVDQA XMM5, XMM4*/
+            addbyte(0x0f);
+            addbyte(0x6f);
+            addbyte(0xec);
+            addbyte(0x66); /*PMINUB XMM5, xmm_dithersub[R13+RBP*8]*/
+            addbyte(0x41);
+            addbyte(0x0f);
+            addbyte(0xda);
+            addbyte(0xac);
+            addbyte(0xed);
+            addlong((uintptr_t) xmm_dithersub - (uintptr_t) xmm_dither_d);
+            addbyte(0x66); /*PSUBUSB XMM4, xmm_dithersub_low*/
+            addbyte(0x41);
+            addbyte(0x0f);
+            addbyte(0xd8);
+            addbyte(0xa2);
+            addlong(VOODOO_CONST(&xmm_dithersub_low));
+            addbyte(0x66); /*PADDUSB XMM4, XMM5*/
+            addbyte(0x0f);
+            addbyte(0xdc);
+            addbyte(0xe5);
+        }
         addbyte(0x66); /*PUNPCKLBW XMM4, XMM2*/
         addbyte(0x0f);
         addbyte(0x60);
@@ -3146,10 +3186,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x0f);
             addbyte(0x60);
             addbyte(0xc0);
-            addbyte(0x43); /*LEA EAX, [any_x+any_x]*/
-            addbyte(0x8d);
-            addbyte(0x04);
-            addbyte(0x00 | ((any_x & 7) * 9));
+            if (!dithersub_used) {
+                addbyte(0x43); /*LEA EAX, [any_x+any_x]*/
+                addbyte(0x8d);
+                addbyte(0x04);
+                addbyte(0x00 | ((any_x & 7) * 9));
+            }
             addbyte(0x66); /*MOVDQA XMM1, XMM0*/
             addbyte(0x0f);
             addbyte(0x6f);
@@ -3165,19 +3207,21 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x71);
             addbyte(0xd1);
             addbyte(0x0c);
-            addbyte(0x83); /*AND EAX, 6*/
-            addbyte(0xe0);
-            addbyte(0x06);
+            if (!dithersub_used) {
+                addbyte(0x83); /*AND EAX, 6*/
+                addbyte(0xe0);
+                addbyte(0x06);
+            }
             addbyte(0x66); /*PSUBW XMM0, XMM1*/
             addbyte(0x0f);
             addbyte(0xf9);
             addbyte(0xc1);
-            addbyte(0x66); /*PADDW XMM0, [R13+RAX*8]*/
+            addbyte(0x66); /*PADDW XMM0, [R13+RAX*8] or [R13+RBP*8]*/
             addbyte(0x41);
             addbyte(0x0f);
             addbyte(0xfd);
             addbyte(0x44);
-            addbyte(0xc5);
+            addbyte(dithersub_used ? 0xed : 0xc5);
             addbyte(0x00);
             addbyte(0x66); /*PSRLW XMM0, 4*/
             addbyte(0x0f);
@@ -3451,8 +3495,16 @@ voodoo_codegen_init(voodoo_t *voodoo)
 
             xmm_dither_d[0][y][x] = _mm_set1_epi16(dither_d[y][x]);
             xmm_dither_d[1][y][x] = _mm_set1_epi16(dither_d2x2[y & 1][x & 1]);
+            for (int c = 0; c < 2; c++) {
+                const int rb = DITHERSUB_LOW_RB + voodoo_codegen_dithersub_rb(c, y, x);
+                const int g  = DITHERSUB_LOW_G + voodoo_codegen_dithersub_g(c, y, x);
+
+                xmm_dithersub[c][y][x] = _mm_cvtsi32_si128(rb | (g << 8) | (rb << 16));
+            }
         }
     }
+    xmm_dithersub_low = _mm_cvtsi32_si128(DITHERSUB_LOW_RB | (DITHERSUB_LOW_G << 8) | (DITHERSUB_LOW_RB << 16));
+
     xmm_dither_mul  = _mm_set_epi16(0, 0, 0, 0, 0, 512, 1024, 512);
     xmm_dither_pack = _mm_set_epi16(0, 0, 0, 0, 0, 1 << 11, 1 << 5, 1);
     xmm_div_255     = _mm_set1_epi16((short) 0x8081);
