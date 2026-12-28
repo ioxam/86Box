@@ -37,8 +37,8 @@ STEP 2 - PREPARE THE DISK
 !!! THIS ERASES THE CHOSEN DISK. Check its name and size twice. !!!
 
 Everything is done in Windows Settings. The disk must be UNALLOCATED:
-do not format it first. A Dev Drive is made directly from the empty
-space, an existing NTFS volume cannot be turned into one.
+do not format it first. The Dev Drive is made directly from the empty
+space.
 
 1. Open Settings > System > Storage > Advanced storage settings
    > Disks & volumes.
