@@ -9,7 +9,7 @@ WHO DOES WHAT
   rights stays with you, now and later.
 - Claude gets a separate Windows account named "Bench" with NO
   administrator rights. It logs in from the test Mac over SSH, reads the
-  tools on M: and writes only in V:\Bench.
+  tools in V:\msys64 and writes only in V:\Bench.
 - If something needs installing later, Claude gives you the command and
   you decide.
 - Debugging, builds and speed tests need no administrator. For some
@@ -51,16 +51,9 @@ space, an existing NTFS volume cannot be turned into one.
    "Create Dev Drive"). Check that it is the chosen disk:
      Label:  Bench
      Letter: V
-     Size:   the whole disk minus 100 GB
-4. Make a small volume for the tools in the 100 GB that are left:
-   "Create volume" > "Create Simple Volume":
-     Label:  Tools
-     Letter: M
-     Format: NTFS
-   It is separate because MSYS2 (step 3) recommends an NTFS volume.
+     Size:   the whole disk
 
-If M or V is taken, use another free letter, also in the
-commands below.
+If V is taken, use another free letter, also in the commands below.
 
 No "Create dev drive" button? Run Windows Update, restart, look again.
 
@@ -76,7 +69,7 @@ STEP 3 - BUILD TOOLS (MSYS2)
 You install these with your own account.
 
 1. Download the installer from https://www.msys2.org and run it.
-2. Installation folder:  M:\msys64
+2. Installation folder:  V:\msys64
 3. Open "MSYS2 UCRT64" from the Start menu (not "MSYS2 MSYS").
 4. Run this. If the window closes, open it again and run it once more:
 
@@ -127,11 +120,8 @@ icacls V:\ /remove:g "*S-1-5-11"
 
 icacls V:\Bench /grant "Bench:(OI)(CI)M"
 
-The tools on M: can be read but not changed by it:
-
-icacls M:\ /remove:g "*S-1-5-11"
-
-After the last line YOU also need administrator rights to change M:.
+It can read the tools in V:\msys64 but not change them. From now on YOU
+also need administrator rights to change them.
 To install or update tools later, start "MSYS2 UCRT64" with a
 right-click, "Run as administrator".
 
@@ -142,7 +132,7 @@ with its letter. It can take a while on a full drive:
 
 icacls D:\ /deny "Bench:(OI)(CI)F"
 
-Do NOT do this for C:, M: or V:. On C: Windows already protects its own
+Do NOT do this for C: or V:. On C: Windows already protects its own
 files and the personal folders of other accounts.
 To take it back:  icacls D:\ /remove:d Bench
 
@@ -231,6 +221,6 @@ use one that you use nowhere else.
 STEP 7 - WHAT THE TEST MAC NEEDS TO KNOW
 ----------------------------------------
 1. The IP address of this PC (command: ipconfig)
-2. The drive letters, if they are not M: and V:
+2. The drive letter, if it is not V:
 3. Any step that gave an error, with its text
 Never a password.
