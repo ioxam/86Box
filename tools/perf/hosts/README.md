@@ -20,7 +20,7 @@ used through ssh. The scripts call them `mac` and `linux`.
   libarchive mtools`; Xcode's Swift (reads scores off the screen). `measure.sh --short` needs the command `timeout`: macOS 27 has it,
   for an older one `brew install coreutils`.
 - Linux: an ssh key, cmake, ninja, 86Box's build packages with Qt 6, python3, xvfb, `taskset`; the 86Box ROM set in `$PERF_LINUX_ROMS`.
-- Windows host, planned: [windows-setup.txt](windows-setup.txt) prepares the disk, the build tools and a standard account for ssh. Our
+- Windows host, planned: [windows-setup.md](windows-setup.md) prepares the disk, the build tools and a standard account for ssh. Our
   scripts don't use such a host yet, and the steps are not fully tested.
 - Windows runs: the golden image of `../win98suite` in `$PERF_GOLDEN`, and AUTOMATION in the 86Box source.
 
