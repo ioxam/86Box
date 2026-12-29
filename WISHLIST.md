@@ -14,6 +14,7 @@ Only points that bring clearly more than a few percent, in several programs.
 | S40 | 286 and 386 PCs with the exact timer chip: one timer event per clock instead of two | Doom +11%, DOS prompt with EMM386 +8%, 286 BASIC +12% | +11%, +11%, +16% | +8%, +6%, +10% | in work: figures from the older master, being measured again |
 | S41 | Loading segment registers in real mode (DOS and the BIOS) | Pentium II, DOS prompt +9% | +8% | +12% | in work: being measured and reviewed again |
 | S42 | Far jumps and interrupts in real mode, on top of S41 | Pentium II, DOS prompt +9% | +11% | +21%; with S41 from 83 to 110% of real speed | in work: a trial so far. QBasic, EDIT and a BIOS setup gain too; Doom, Keen and Windows do not. Set aside if the gain is too small for about 260 lines |
+| S30 | Regression check: before our first change, 27 December, master now, and master with the fixes in progress | all programs | all programs | all programs | in work: the tool is being written; the comparison runs when the PCs are free, and again after larger merges |
 
 ## 2. Bugs and accuracy
 
