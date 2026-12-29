@@ -354,13 +354,33 @@ opRET_w(UNUSED(uint32_t fetchdat))
     PREFETCH_FLUSH();
     return 0;
 }
+
+/* The 386 tests the EIP that a 32-bit return pops against the CS limit before
+   it leaves the instruction: #GP(0), with ESP, CS and the flags as before
+   (recorded on an 80386EX in real mode, SingleStepTests/80386, 66 C2, C3, CA,
+   CB and CF). The later processors are not recorded and are left as they
+   were. Used by the near RET, by RETF in real and V86 mode and by IRETD in
+   real mode. */
+static __inline int
+ret_eip_fault(uint32_t eip, uint32_t old_esp)
+{
+    if ((cpu_s->cpu_type != CPU_386SX) && (cpu_s->cpu_type != CPU_386DX))
+        return 0;
+    if (eip <= cpu_state.seg_cs.limit_high)
+        return 0;
+    ESP = old_esp;
+    x86gpf(NULL, 0);
+    return 1;
+}
+
 static int
 opRET_l(UNUSED(uint32_t fetchdat))
 {
     uint32_t ret;
+    uint32_t old_esp = ESP;
 
     ret = POP_L();
-    if (cpu_state.abrt)
+    if (cpu_state.abrt || ret_eip_fault(ret, old_esp))
         return 1;
     cpu_state.pc = ret;
     CPU_BLOCK_END();
@@ -396,10 +416,11 @@ static int
 opRET_l_imm(uint32_t fetchdat)
 {
     uint32_t ret;
-    uint16_t offset = getwordf();
+    uint32_t old_esp = ESP;
+    uint16_t offset  = getwordf();
 
     ret = POP_L();
-    if (cpu_state.abrt)
+    if (cpu_state.abrt || ret_eip_fault(ret, old_esp))
         return 1;
     if (stack32)
         ESP += offset;

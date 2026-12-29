@@ -37,6 +37,8 @@
     }                                                 \
     if (cpu_state.abrt)                               \
         return 1;                                     \
+    if (ret_eip_fault(cpu_state.pc, ESP))             \
+        return 1;                                     \
     op_loadcs(retf_cs);                               \
     if (stack32)                                      \
         ESP += 8 + stack_offset;                      \
@@ -280,14 +282,15 @@ opIRETD(UNUSED(uint32_t fetchdat))
             return 1;
     } else {
         uint16_t new_cs;
+        cpu_state.pc = readmeml(ss, stack32 ? ESP : SP);
+        if (cpu_state.abrt || ret_eip_fault(cpu_state.pc, ESP))
+            return 1;
         if (stack32) {
-            cpu_state.pc     = readmeml(ss, ESP);
             new_cs           = readmemw(ss, ESP + 4);
             cpu_state.flags  = (readmemw(ss, ESP + 8) & 0x7fd5) | 2;
             cpu_state.eflags = readmemw(ss, ESP + 10);
             ESP += 12;
         } else {
-            cpu_state.pc     = readmeml(ss, SP);
             new_cs           = readmemw(ss, ((SP + 4) & 0xffff));
             cpu_state.flags  = (readmemw(ss, (SP + 8) & 0xffff) & 0x7fd5) | 2;
             cpu_state.eflags = readmemw(ss, (SP + 10) & 0xffff);
