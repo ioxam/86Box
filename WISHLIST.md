@@ -1,6 +1,6 @@
 # 86Box wishlist
 
-Last updated 29 December 2026 (upstream master `f251cb90e`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
+Last updated 29 December 2026 (upstream master `fbbb7f1ff`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
 
 M6 = Apple M6 (macOS 27, ARM64), 9950X3D = Ryzen 9 9950X3D (Ubuntu 26.04, x86-64), 3970X = Threadripper 3970X (Win11, x86-64). Speed figures are with no limit, higher is better.
 
@@ -20,7 +20,6 @@ Only points that bring clearly more than a few percent, in several programs.
 
 | | What | Status |
 |---|---|---|
-| A28 | 15 to 32-bit colour: with rows longer than 4096 bytes the right side can keep old pixels | sent: [#10670](https://github.com/86Box/86Box/pull/10670) |
 | A9 | Two differences from a real 386: 32-bit returns past 64 KB, and the upper half of ESP after POPAD | in work: both fixed, being tested on current master. No program known that depends on them |
 | A20 | S3 cards: guest time and some pictures differ from run to run, because the card draws in a thread of its own | in work: can a user notice it, and what would a cure cost |
 | A24 | Interrupts: one of two devices on an edge-triggered line clears the other's request | in work: shown in a small test only. Can a real machine or program meet it |
@@ -31,10 +30,11 @@ Only points that bring clearly more than a few percent, in several programs.
 
 ## 3. Done
 
-62 merged pull requests with our changes, newest first. Point = the number it had on this list.
+63 merged pull requests with our changes, newest first. Point = the number it had on this list.
 
 | PR | Type | Point | What | Why | Result | Merged |
 |---|---|---|---|---|---|---|
+| [#10670](https://github.com/86Box/86Box/pull/10670) | Fix | A28 | 15 to 32-bit colour: redraw wide lines when their right end changes | a row longer than 4096 bytes can touch three pages of video memory, but only two were checked | Windows 98 at 1600x1200 in 32 bits: 63 of 133 erased lines stayed visible at the right edge, now none; same drawing speed on three hosts, but a few microseconds more for a wide picture that changed in part | 2026-12-29 |
 | [#10669](https://github.com/86Box/86Box/pull/10669) | Speed | S40 | 286 and 386: less work for each memory access | these run without the recompiler, so every access paid for a breakpoint test and a page table walk in C | M6 / 9950X3D / 3970X, no limit: 386 DOS prompt with EMM386 +46% / +31% / +28%, 386 Doom +16% / +9% / +3%; guest timing unchanged | 2026-12-29 |
 | [#10663](https://github.com/86Box/86Box/pull/10663) | Fix | A27 | Voodoo3/Banshee: count the commands of the second command FIFO | the status register stayed busy for ever after some commands through it | busy for ever after 5 of 15 kinds of commands before, now none, on three hosts. No program known that does it | 2026-12-29 |
 | [#10660](https://github.com/86Box/86Box/pull/10660) | Fix | A29 | Voodoo3/Banshee: wrap display addresses that run past the video memory | overlay, tiled desktop and cursor read past the end of a table or of the memory | reads past the end in 9 of 9 tested settings before, now in none; pictures inside the memory unchanged on three hosts. No program known that does it | 2026-12-29 |
