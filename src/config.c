@@ -975,6 +975,8 @@ load_machine(void)
     mem_ecc_rate = ini_section_get_int(cat, "mem_ecc_rate", 0);
 
     cpu_use_dynarec = !!ini_section_get_int(cat, "cpu_use_dynarec", 0);
+    if (!(cpu_s->cpu_flags & CPU_SUPPORTS_DYNAREC))
+        cpu_use_dynarec = 0;
     fpu_softfloat = !!ini_section_get_int(cat, "fpu_softfloat", 0);
     if ((fpu_type != FPU_NONE) && machine_has_flags(machine, MACHINE_SOFTFLOAT_ONLY))
         fpu_softfloat = 1;
