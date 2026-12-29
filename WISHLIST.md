@@ -22,7 +22,7 @@ Only points that bring clearly more than a few percent, in several programs.
 |---|---|---|
 | A9 | Two differences from a real 386: 32-bit returns past 64 KB, and the upper half of ESP after POPAD | in work: both fixed, being tested on current master. No program known that depends on them |
 | A20 | S3 cards: guest time and some pictures differ from run to run, because the card draws in a thread of its own | in work: can a user notice it, and what would a cure cost |
-| A24 | Interrupts: one of two devices on an edge-triggered line clears the other's request | in work: shown in a small test only. Can a real machine or program meet it |
+| A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
 | A31 | Compaq's own diagnostics report three errors on the Portable III 386: 105-13 (failsafe timer), 109-02 (clock rollover), 110-03 (timer 2) | in work: which of them are faults of 86Box |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
 | A32 | Pentium and Pentium MMX: the timing of more than 20 kinds of instructions differs from Intel's documents, which partly disagree with each other | waiting for measurements on a real Pentium MMX 233. The program for it is written (2562 tests) and being corrected after a third review; nothing recorded yet |
@@ -111,5 +111,6 @@ The full earlier log and all details are in the [version of 29 December](https:/
 | S7, S37, S38: Voodoo thread priority, four threads by default, choosing the number of threads | no gain, or in one game only; the setting for four threads is there |
 | Less bookkeeping of cycles and flags, a better choice of registers | 1-4%, with a risk to the guest's timing |
 | S9, S11, A2, A5, A7, A15: need games, cards or old PCs we don't have, or nobody knows what a real CPU does | – |
+| A24: two active ISA ports on one interrupt line, as COM1 and COM3 on IRQ 4 | they conflict on a real PC too, so there is no defined behaviour to copy. Programs written for sharing lose nothing, and none is known that needs it |
 | A30: a RapidCAD with the recompiler stops with POST error 103 | the data for a true fix is missing |
 | Two linked Voodoo 2 cards: lines from different frames with vsync off | reported on real cards too. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
