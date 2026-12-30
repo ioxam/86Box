@@ -33,9 +33,9 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 
 | | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
 |---|---|---|---|---|---|---|
-| H3 | FDIV in 24-bit precision. **In work:** written, last tests running. The price will follow the precision in force, so 53 bits (33 clocks) improves too. The chip confirms the plan | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
+| H3 | FDIV in 24-bit precision. **In work:** written, the last check is running. The price will follow the precision in force, so 53 bits (33 clocks) improves too. The chip confirms the plan | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
 | H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
-| H5 | **In work**, with H17 and H18. Written; a second look is running. Of 8,620 clock tests 799 come nearer to the chip and 207 go further away, where a wrong figure had hidden another fault. Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
+| H5 | **In work**, with H17 and H18. Written; the last check is running. Of 1,583 clock figures that change, 1,181 come nearer to the chip and 382 go further away, mostly where a wrong figure had hidden another fault. Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
 | H6 | REP MOVS and REP STOS: too slow in the cache, too fast outside. Only both together | copy of 1 KB: 268; of 1 MB: 24 ms | 773; 3.4 ms | every program that copies or fills with REP | 486 and up, so it needs a branch for the Pentium | medium to large |
 | H7 | MMX: EMMS and the change between MMX and x87. Only both together, today's sum is about right. But when an MMX instruction follows, the recompiler loses 99 of the 100 clocks of EMMS | EMMS 1; to MMX 38; back to x87 57 behind EMMS, 58 without | 100, 0 | programs that use EMMS often without x87 | Pentium MMX | small to medium |
 | H8 | System work: page fault / #GP / task switch, each there and back; MOV to CR0 / to CR3 | 122 / 103 / 387; 22 / 73 | 43 / 76 / 58; 6 / 21 | Windows, DOS extenders; probably too rare to notice | Pentium | small |
@@ -92,12 +92,15 @@ How much faster (+) or slower (-) 86Box itself runs with each fix, with no speed
 | A9: stack limit of PUSHA and POPA, [#10577](https://github.com/86Box/86Box/pull/10577) | merged | DOS prompt, Pentium II | time | -6% | -4% | -5% | **a real loss, won back** by [#10729](https://github.com/86Box/86Box/pull/10729): now as fast as without the fix, on all three |
 | A9: LOCK on the 386, [#10595](https://github.com/86Box/86Box/pull/10595) | merged | DOS and Doom, 386DX | time | +1% | 0% | not measured | free |
 | Voodoo3 stays busy while it draws, [#10585](https://github.com/86Box/86Box/pull/10585) | merged | Quake III, Pentium II | time | 0% | -1% | -1% | free; only two runs each |
-| H5, H17, H18: table, pairs, registers | in work | Doom, Pentium MMX | time | +1% | +1% | to do | free so far |
-| | | Quake, Pentium MMX | time | -1% | 0% | to do | free so far |
-| | | DOS prompt, Pentium MMX | time | +2% | 0% | to do | free so far |
-| H3: FDIV by precision | in work | Doom, Pentium MMX | time | 0% | 0% | to do | free so far |
-| | | Quake, Pentium MMX | frames | +1% | +1% | to do | free so far |
-| | | DOS prompt, Pentium MMX | time | -1% | -1% | to do | the host runs the same instructions, so taken for noise |
+| H5, H17, H18: table, pairs, registers | in work | Doom, Pentium MMX | time | 0% | +1% | +1% | free |
+| | | Quake, Pentium MMX | time | 0% | +1% | 0% | free |
+| | | DOS prompt, Pentium MMX | time | +1% | +1% | 0% | free |
+| | | Keen 4, Pentium MMX | time | +1% | -2% | -1% | a small loss on the 9950X3D, reason not known |
+| H3: FDIV by precision | in work | Doom, Pentium MMX | time | 0% | -1% | +2% | free |
+| | | Quake, Pentium MMX | time | -3.5% | -2.5% | -3.3% | **expected, to be decided:** divides take less guest time, so the emulated PC draws 68 frames/s, not 66, and the host has more to do in each emulated second |
+| | | Quake, Pentium MMX | frames | -1% | +1% | 0% | free: each frame costs the host the same |
+| | | DOS prompt, Pentium MMX | time | 0% | 0% | +1% | free |
+| | | Keen 4, Pentium MMX | time | +1% | -1% | 0% | free |
 
 **The other accuracy fixes** were not timed one by one. Those merged up to 30 December are in the comparison below, together with the speed work, so a small loss can hide behind a gain there.
 
