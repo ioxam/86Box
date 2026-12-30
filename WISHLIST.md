@@ -10,7 +10,7 @@ Only points that bring clearly more than a few percent, in several programs.
 
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
-| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | -3% | -2% | -3%; at 100% speed it holds 80.7% of real speed, before 83.2% | cause found: our own [#10577](https://github.com/86Box/86Box/pull/10577), PUSHA with a 16-bit stack became a call to C for its limit test. A fix that keeps the test is written: +4% at the prompt on the M6, the other two not final. The independent check found one rare difference; its repair is being tested |
+| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | -3% | -2% | -3%; at 100% speed it holds 80.7% of real speed, before 83.2% | cause found: our own [#10577](https://github.com/86Box/86Box/pull/10577), PUSHA with a 16-bit stack became a call to C for its limit test. A fix that keeps the test is written and checked: +6% at the prompt on the M6, +5% on the 9950X3D (2 rounds only). The 3970X is being measured |
 
 **Regression check, 30 December (was S30):** master of 20 December, of 27 December and of 30 December on all three PCs. Nothing got slower but the DOS prompt (S43). To be repeated after larger merges.
 
@@ -20,13 +20,13 @@ Only points that bring clearly more than a few percent, in several programs.
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
 | A36 | Olivetti M240 and M19: "RT Clock Fail" in the self-test at some speeds | sent: [#10717](https://github.com/86Box/86Box/pull/10717) |
-| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang at 7.16 MHz with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | fix written: 8 of 96 starts hang before, none after; all tests pass on three hosts. Waits for the independent review |
+| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang with an 8088 at 7.16 MHz, with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | sent: [#10722](https://github.com/86Box/86Box/pull/10722) |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
 ## 3. HW vs 86Box
 
-What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1 and H2 were started first; the rest is to be decided.
+What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1 and H2 were started first; the rest is to be decided. The last open questions about this chip are being collected and recorded now.
 
 **Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
 
