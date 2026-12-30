@@ -10,7 +10,8 @@ Only points that bring clearly more than a few percent, in several programs.
 
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
-| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | -3% | -2% | -3%; at 100% speed it holds 80.7% of real speed, before 83.2% | cause found: our own [#10577](https://github.com/86Box/86Box/pull/10577), PUSHA with a 16-bit stack became a call to C for its limit test. A fix that keeps the test is written and checked independently: +6% at the prompt on the M6, +5% on the 3970X, about +5% on the 9950X3D (more rounds are running). Doom and Quake stay the same. Pull request text in review |
+| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | +6% with the fix | +4% | +5% | **sent: [#10729](https://github.com/86Box/86Box/pull/10729), in review.** The cause was our own [#10577](https://github.com/86Box/86Box/pull/10577); its limit test stays. The prompt is as fast again as before it, on all three PCs. Doom and Quake do not change |
+| S44 | Reported on Discord: HTML pages, Explorer and Windows Help are slow in Windows 98 | - | - | - | being reproduced with a Voodoo 3, not confirmed yet. First runs on the 3970X, Pentium II 450: scrolling a long page and Cinebench both need about 110% of one core, so they run too slowly there; a small page needs 37%. Next: older 86Box versions, and a long text without HTML |
 
 **Regression check, 30 December (was S30):** master of 20 December, of 27 December and of 30 December on all three PCs. Nothing got slower but the DOS prompt (S43). To be repeated after larger merges.
 
@@ -24,17 +25,17 @@ Only points that bring clearly more than a few percent, in several programs.
 
 ## 3. HW vs 86Box
 
-What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1, H2, H3, H5, H17 and H18 are in work; the rest is to be decided. The real chip has shown in 16-bit code that it waits only for the registers of the address, as H1 says: 86Box is wrong in 33 of 56 pairs of registers. The last tests on the chip are being prepared.
+What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1, H2, H3, H5, H17 and H18 are in work; the rest is to be decided. The real chip has shown in 16-bit code that it waits only for the registers of the address, as H1 says: 86Box is wrong in 33 of 56 pairs of registers. The last tests of this chip are running.
 
 **Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
 
 | | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
 |---|---|---|---|---|---|---|
-| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3). First result: 0.78 instead of 2.28 clocks for each load in a row, the real chip takes 1.06 (the rest is H17). Real programs hardly change: 0 to 0.4%. The independent check found nothing that must change; the pull request text is being written | 1.06 for each load in a row | 2.28 | 16-bit code, hardly to be noticed | all with the recompiler | small, 8 lines |
+| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3). First result: 0.78 instead of 2.28 clocks for each load in a row, the real chip takes 1.06 (the rest is H17). Real programs hardly change: 0 to 0.4%. Checked independently; 86Box's tests pass and the clocks are the same on three hosts. The last speed runs are going, then the pull request text goes to review | 1.06 for each load in a row | 2.28 | 16-bit code, hardly to be noticed | all with the recompiler | small, 8 lines |
 | H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice. **In work**, together with H1 | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
-| H3 | FDIV in 24-bit precision. **In work** | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
+| H3 | FDIV in 24-bit precision. **In work:** written, being tested. The price will follow the precision in force, so 53 bits (33 clocks) improves too | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
 | H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
-| H5 | **In work**, with H17 and H18. Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register / a call and return with RET 4, 7 instructions in all | 1 / 1 to 2 / 4 / 2 / 9 | 3 / 3 / 1 / 4 / 8 | compiled code | Pentium | small |
+| H5 | **In work**, with H17 and H18. Written, being tested. Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
 | H6 | REP MOVS and REP STOS: too slow in the cache, too fast outside. Only both together | copy of 1 KB: 268; of 1 MB: 24 ms | 773; 3.4 ms | every program that copies or fills with REP | 486 and up, so it needs a branch for the Pentium | medium to large |
 | H7 | MMX: EMMS and the change between MMX and x87. Only both together, today's sum is about right | EMMS 1, the change 38 and 57 | 100, 0 | programs that use EMMS often without x87 | Pentium MMX | small to medium |
 | H8 | System work: page fault / #GP / task switch, each there and back; MOV to CR0 / to CR3 | 122 / 103 / 387; 22 / 73 | 43 / 76 / 58; 6 / 21 | Windows, DOS extenders; probably too rare to notice | Pentium | small |
@@ -42,7 +43,8 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 | H10 | Any other read or write that misses the cache | 16 to 48 more for a read, about 10 for a write | 0 | programs with much data | all | large, slows 86Box itself: not before H6 was tried. In our 15 small programs misses cost only 0.6% |
 | H17 | Two instructions that write the same register run side by side, on the chip they never do | 1 for each load | 0.8 with H1 mended | compiled code, rarely | Pentium | small; with H5 |
 | H18 | Wrong or missing target registers, so the next instruction waits for nothing or does not wait: LES; by reading the code also MOVZX, BSWAP, SHLD and MOVD | LES in 16-bit code: 3.9 | 4.6, 5.5 with H1 mended | 16-bit code with far pointers | all with the recompiler | small; with H5 |
-| H19 | A row of 16-bit loads and stores costs about 10 clocks too much, once a row. Likely cause: 86Box charges about 9 clocks when a page is used for the first time; not tested yet | - | about 10 more | 16-bit code | not known | not known |
+| H19 | A row of 16-bit loads and stores costs about 10 clocks too much, once a row. Likely not because of the 16-bit code: 86Box charges about 9 clocks when a page is used for the first time, and a change of mode makes every page new. Read in the code, not tested yet | - | about 10 more | not known | not known | not known |
+| H21 | 6x86: a wait for an address costs 0, 2 or 4 clocks, Cyrix's manual says 2. Found while working on H1 | 2, by the manual | 0, 2 or 4 | 32-bit code | 6x86, 6x86MX, MII | small |
 
 **Results and exceptions**
 
