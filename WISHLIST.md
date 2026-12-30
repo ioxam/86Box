@@ -32,16 +32,19 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 
 | | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
 |---|---|---|---|---|---|---|
-| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3). First result: 0.78 instead of 2.28 clocks for each load in a row, the real chip takes 1.06. The independent check comes next | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
+| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3). First result: 0.78 instead of 2.28 clocks for each load in a row, the real chip takes 1.06 (the rest is H17). Real programs hardly change: 0 to 0.4%. The independent check comes next | 1.06 for each load in a row | 2.28 | 16-bit code, hardly to be noticed | all with the recompiler | small, 8 lines |
 | H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice. **In work**, together with H1 | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
 | H3 | FDIV in 24-bit precision | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
 | H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
-| H5 | Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
+| H5 | Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register / a call and return with RET 4, 7 instructions in all | 1 / 1 to 2 / 4 / 2 / 9 | 3 / 3 / 1 / 4 / 8 | compiled code | Pentium | small |
 | H6 | REP MOVS and REP STOS: too slow in the cache, too fast outside. Only both together | copy of 1 KB: 268; of 1 MB: 24 ms | 773; 3.4 ms | every program that copies or fills with REP | 486 and up, so it needs a branch for the Pentium | medium to large |
 | H7 | MMX: EMMS and the change between MMX and x87. Only both together, today's sum is about right | EMMS 1, the change 38 and 57 | 100, 0 | programs that use EMMS often without x87 | Pentium MMX | small to medium |
 | H8 | System work: page fault / #GP / task switch, each there and back; MOV to CR0 / to CR3 | 122 / 103 / 387; 22 / 73 | 43 / 76 / 58; 6 / 21 | Windows, DOS extenders; probably too rare to notice | Pentium | small |
 | H9 | Branches: a wrong guess is free, a pair with a branch costs too much. Mending the pairs alone makes it worse | wrong guess 4 or 5, pair 1 | 0, 2 | all code, up to 21% in one small program | Pentium | medium to large; only after H3 to H6, costs host time |
 | H10 | Any other read or write that misses the cache | 16 to 48 more for a read, about 10 for a write | 0 | programs with much data | all | large, slows 86Box itself: not before H6 was tried |
+| H17 | Two instructions that write the same register run side by side, on the chip they never do | 1 for each load | 0.8 with H1 mended | compiled code, rarely | Pentium | small; with H5 |
+| H18 | Wrong or missing target registers, so the next instruction waits for nothing or does not wait: LES; by reading the code also MOVZX, BSWAP, SHLD and MOVD | LES in 16-bit code: 3.9 | 4.6, 5.5 with H1 mended | 16-bit code with far pointers | all with the recompiler | small; with H5 |
+| H19 | A row of 16-bit loads and stores costs about 10 clocks too much, once a row. Cause not known, to be found first | - | about 10 more | 16-bit code | not known | not known |
 
 **Results and exceptions**
 
