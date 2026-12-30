@@ -54,6 +54,7 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 | H14 | Page faults: a wrong bit in the error code when the processor itself reads a descriptor or uses the ring 0 stack; CR2 up to 3 bytes too far; a missing accessed bit | the page fault handler of a system: a wrong hint, never a wrong page | 386 and up | small, about 10 lines |
 | H15 | INT n in V86 mode with VME saves the wrong flags | DOS windows, if Windows 95/98 or EMM386 use VME: look at CR4 in a guest first | those with VME | small |
 | H16 | Near jumps, gates, INT and IRETD out of the code segment, and instructions over 15 bytes, give no exception | debuggers, crash messages, copy protection | all | medium; a test at every jump may cost speed |
+| H20 | FYL2X with a result too large for the register, overflow masked, rounding to zero or down: the chip gives the largest finite number, as Intel's manual asks ([PDF page 210](https://datasheets.chipdb.org/Intel/x86/Pentium/24143004.PDF#page=210)); 86Box always gives infinity. Met in 2 random cases, both the same way; rounding to nearest is right | programs that set the rounding themselves and overflow in a logarithm: very rare | all with an x87, with Softfloat FPU on; without it 86Box gives infinity too, and this fix would not change that | small |
 
 Measured on 30 December, to be decided: reading an I/O port, usual clocks on this board. Games wait on these ports.
 
