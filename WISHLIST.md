@@ -1,6 +1,6 @@
 # 86Box wishlist
 
-Last updated 30 December 2026 (upstream master `5fa5cec3f`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
+Last updated 30 December 2026 (upstream master `43c9f59ef`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
 
 M6 = Apple M6 (macOS 27, ARM64), 9950X3D = Ryzen 9 9950X3D (Ubuntu 26.04, x86-64), 3970X = Threadripper 3970X (Win11, x86-64). Speed figures are with no limit, higher is better.
 
@@ -19,14 +19,12 @@ Only points that bring clearly more than a few percent, in several programs.
 | | What | Status |
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
-| A36 | Olivetti M240 and M19: "RT Clock Fail" in the self-test at some speeds | sent: [#10717](https://github.com/86Box/86Box/pull/10717) |
-| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang with an 8088 at 7.16 MHz, with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | sent: [#10722](https://github.com/86Box/86Box/pull/10722) |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
 ## 3. HW vs 86Box
 
-What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1 and H2 were started first; the rest is to be decided. The last open questions about this chip are being collected and recorded now.
+What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1 and H2 were started first; the rest is to be decided. The real chip has now shown in 16-bit code that it waits only for the registers of the address, as H1 says. The last tests on it are being prepared.
 
 **Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
 
@@ -66,10 +64,12 @@ Left as they are:
 
 ## 4. Done
 
-72 merged pull requests with our changes, newest first. Point = the number it had on this list.
+74 merged pull requests with our changes, newest first. Point = the number it had on this list.
 
 | PR | Type | Point | What | Why | Result | Merged |
 |---|---|---|---|---|---|---|
+| [#10717](https://github.com/86Box/86Box/pull/10717) | Fix | A36 | Olivetti M240 and M19: "RT Clock Fail" in the self-test at some speeds | without the I/O wait states of these boards the self-test counts too few port reads | 105 starts: 6 failed before, none now | 2026-12-30 |
+| [#10722](https://github.com/86Box/86Box/pull/10722) | Fix | A37 | IBM PC (both models), 3270 PC and Pravetz 16: empty screen with an 8088 at 7.16 MHz | they need the I/O wait states that only the IBM XT had | 96 starts: 8 hung before, none now | 2026-12-30 |
 | [#10709](https://github.com/86Box/86Box/pull/10709) | Speed | S42 | Far jumps and interrupts in real mode without C calls | DOS and the BIOS use them all the time | Pentium II, M6 / 9950X3D / 3970X, no limit: DOS prompt +9% / +12% / +19%, QBasic +5% / +14% / +21%; together with S41 the prompt +17% / +20% / +32%. Games and Windows gain nothing | 2026-12-30 |
 | [#10708](https://github.com/86Box/86Box/pull/10708) | Speed | S41 | Loading segment registers in real mode without a C call | the same | Pentium II, M6 / 9950X3D / 3970X, no limit: DOS prompt +8% / +8% / +13%, with EMM386 +5% / +4% / +10%. Games and Windows gain nothing | 2026-12-30 |
 | [#10711](https://github.com/86Box/86Box/pull/10711) | Fix | – | IBM 5551: black screen at start ([#10710](https://github.com/86Box/86Box/issues/10710)) | new I/O wait states for all XT machines made its self-test count too few port reads | reproduced; it starts again | 2026-12-30 |
