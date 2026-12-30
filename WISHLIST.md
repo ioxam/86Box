@@ -72,6 +72,32 @@ Left as they are:
 - Last digits and flags of the softfloat x87, breakpoints in the debug registers: both settings are off by default, and hardly anybody would notice.
 - RDTSC in a DOS window: this chip refuses it, 86Box allows it. Being exact would only break programs that work today.
 
+### What the accuracy fixes cost in speed
+
+How much faster (+) or slower (-) 86Box itself runs with each fix, with no speed limit. Up to about 1% is noise. Units: **frames** = frames of the game per real second; **time** = emulated seconds per real second.
+
+| Fix | State | Program | Unit | M6 | 9950X3D | 3970X | Verdict |
+|---|---|---|---|---|---|---|---|
+| H1, H2: waits for an address, [#10730](https://github.com/86Box/86Box/pull/10730) | merged | Doom, Pentium MMX | frames | 0% | 0% | -1% | free |
+| | | Quake, Pentium MMX | frames | 0% | 0% | 0% | free |
+| | | DOS prompt, Pentium MMX | time | 0% | 0% | 0% | free |
+| | | Keen 4, Pentium MMX | time | -4% | -4% | -4% | **expected:** Keen waits in a loop. A round now takes the right 6 clocks, not 8, so the emulated PC goes round more often. A Pentium II does not change |
+| A9: stack limit of PUSHA and POPA, [#10577](https://github.com/86Box/86Box/pull/10577) | merged | DOS prompt, Pentium II | time | -6% | -4% | -5% | **a real loss, won back** by [#10729](https://github.com/86Box/86Box/pull/10729): now as fast as without the fix, on all three |
+| A9: LOCK on the 386, [#10595](https://github.com/86Box/86Box/pull/10595) | merged | DOS and Doom, 386DX | time | +1% | 0% | not measured | free |
+| Voodoo3 stays busy while it draws, [#10585](https://github.com/86Box/86Box/pull/10585) | merged | Quake III, Pentium II | time | 0% | -1% | -1% | free; only two runs each |
+| H5, H17, H18: table, pairs, registers | in work | Doom, Pentium MMX | time | +1% | +1% | to do | free so far |
+| | | Quake, Pentium MMX | time | -1% | 0% | to do | free so far |
+| | | DOS prompt, Pentium MMX | time | +2% | 0% | to do | free so far |
+| H3: FDIV by precision | in work | Doom, Pentium MMX | time | 0% | 0% | to do | free so far |
+| | | Quake, Pentium MMX | frames | +1% | +1% | to do | free so far |
+| | | DOS prompt, Pentium MMX | time | -1% | -1% | to do | the host runs the same instructions, so taken for noise |
+
+**The other accuracy fixes** were not timed one by one. Those merged up to 30 December are in the comparison below, together with the speed work, so a small loss can hide behind a gain there.
+
+**All changes together, 27 to 30 December:** 24 programs on the M6 and the 9950X3D, 13 on the 3970X, no limit. No program lost 3%. The DOS prompt was the only one that lost speed on all three; it is now 16 to 28% faster than on 27 December. Cinebench on the M6 seemed 2.4% down, but measured again, five runs each with H1 and H2 in, it is 0.5% (noise 1.7%): no difference seen.
+
+**How it is tracked:** each fix that touches code used while a program runs is measured on all three PCs before it goes out, and gets its rows here. When H3 and H5 are merged, one more run compares everything with the master from before H1. A loss of 3% or more is decided on before the fix goes out. H6, H9, H10 and H16 need work while the program runs, so they are the ones that can cost speed.
+
 ## 4. Done
 
 76 merged pull requests with our changes, newest first. Point = the number it had on this list.
