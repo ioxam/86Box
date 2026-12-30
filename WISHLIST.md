@@ -1,6 +1,6 @@
 # 86Box wishlist
 
-Last updated 30 December 2026 (upstream master `b55a9d6a9`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
+Last updated 30 December 2026 (upstream master `5fa5cec3f`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
 
 M6 = Apple M6 (macOS 27, ARM64), 9950X3D = Ryzen 9 9950X3D (Ubuntu 26.04, x86-64), 3970X = Threadripper 3970X (Win11, x86-64). Speed figures are with no limit, higher is better.
 
@@ -10,9 +10,7 @@ Only points that bring clearly more than a few percent, in several programs.
 
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
-| S41 | Loading segment registers in real mode (DOS and the BIOS) | Pentium II, DOS prompt +8%, with EMM386 +5% | +8%, +4% | +13%, +10% | sent: [#10708](https://github.com/86Box/86Box/pull/10708). Games and Windows gain nothing |
-| S42 | Far jumps and interrupts in real mode, on top of S41 | Pentium II, DOS prompt +9%, QBasic +5%; with S41 +17% at the prompt | +12%, +14%; +20% | +19%, +21%; +32%, now at full speed | sent: [#10709](https://github.com/86Box/86Box/pull/10709). Games and Windows gain nothing |
-| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | -3% | -2% | -3%; at 100% speed it holds 80.7% of real speed, before 83.2% | cause found: our own [#10577](https://github.com/86Box/86Box/pull/10577), PUSHA with a 16-bit stack became a call to C for its limit test. A fix that keeps the test is written and being tested |
+| S43 | Win back a loss: the DOS prompt on a Pentium II got slower between 27 and 30 December | -3% | -2% | -3%; at 100% speed it holds 80.7% of real speed, before 83.2% | cause found: our own [#10577](https://github.com/86Box/86Box/pull/10577), PUSHA with a 16-bit stack became a call to C for its limit test. A fix that keeps the test is written: +4% at the prompt on the M6, the other two not final. The independent check found one rare difference; its repair is being tested |
 
 **Regression check, 30 December (was S30):** master of 20 December, of 27 December and of 30 December on all three PCs. Nothing got slower but the DOS prompt (S43). To be repeated after larger merges.
 
@@ -21,19 +19,21 @@ Only points that bring clearly more than a few percent, in several programs.
 | | What | Status |
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
+| A36 | Olivetti M240 and M19: "RT Clock Fail" in the self-test at some speeds | sent: [#10717](https://github.com/86Box/86Box/pull/10717) |
+| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang at 7.16 MHz with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | fix written, being tested |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
 ## 3. HW vs 86Box
 
-What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. What to start with is to be decided.
+What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. H1 and H2 were started first; the rest is to be decided.
 
 **Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
 
 | | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
 |---|---|---|---|---|---|---|
-| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
-| H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
+| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3); the independent check comes next | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
+| H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice. **In work**, together with H1 | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
 | H3 | FDIV in 24-bit precision | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
 | H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
 | H5 | Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
@@ -63,10 +63,14 @@ Left as they are:
 
 ## 4. Done
 
-68 merged pull requests with our changes, newest first. Point = the number it had on this list.
+72 merged pull requests with our changes, newest first. Point = the number it had on this list.
 
 | PR | Type | Point | What | Why | Result | Merged |
 |---|---|---|---|---|---|---|
+| [#10709](https://github.com/86Box/86Box/pull/10709) | Speed | S42 | Far jumps and interrupts in real mode without C calls | DOS and the BIOS use them all the time | Pentium II, M6 / 9950X3D / 3970X, no limit: DOS prompt +9% / +12% / +19%, QBasic +5% / +14% / +21%; together with S41 the prompt +17% / +20% / +32%. Games and Windows gain nothing | 2026-12-30 |
+| [#10708](https://github.com/86Box/86Box/pull/10708) | Speed | S41 | Loading segment registers in real mode without a C call | the same | Pentium II, M6 / 9950X3D / 3970X, no limit: DOS prompt +8% / +8% / +13%, with EMM386 +5% / +4% / +10%. Games and Windows gain nothing | 2026-12-30 |
+| [#10711](https://github.com/86Box/86Box/pull/10711) | Fix | – | IBM 5551: black screen at start ([#10710](https://github.com/86Box/86Box/issues/10710)) | new I/O wait states for all XT machines made its self-test count too few port reads | reproduced; it starts again | 2026-12-30 |
+| [#10713](https://github.com/86Box/86Box/pull/10713) | Fix | – | The project's test `pc98_machine` did not compile | a variable was renamed, two lines of the test were missed | all tests pass again on three hosts | 2026-12-30 |
 | [#10692](https://github.com/86Box/86Box/pull/10692) | Speed | S40 | 8088 to 386 with the exact timer chip: skip the timer event that no counter looks at | two events per timer clock, about 2.4 million a second | M6 / 9950X3D / 3970X, no limit: 386 Doom +9% / +9% / +10%, 386 DOS prompt with EMM386 +11% / +9% / +7%, 286 BASIC +14% / +9% / +12%; guest timing unchanged | 2026-12-30 |
 | [#10691](https://github.com/86Box/86Box/pull/10691) | Fix | A31 | The clock counts the weekday like the real chips | the weekday worked out from the date was wrong on six days of seven, and one written by the guest was forgotten | error 109-02 of Compaq's diagnostics is gone, on three hosts | 2026-12-30 |
 | [#10690](https://github.com/86Box/86Box/pull/10690) | Fix | A31 | The fail-safe timer of Compaq's 386 boards | the second timer chip was missing | errors 105-13 and 110-03 of Compaq's diagnostics are gone on the Deskpro 386 and the Portable III 386, on three hosts | 2026-12-30 |
