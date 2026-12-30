@@ -22,10 +22,46 @@ Only points that bring clearly more than a few percent, in several programs.
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
-| A32 | Pentium and Pentium MMX: the timing of more than 20 kinds of instructions differs from Intel's documents, which partly disagree with each other | a real Pentium MMX 233 is recorded now: integer, x87, MMX, exceptions, memory, branches and ring 0, and compared with 86Box. No program is known that breaks. To be decided: what to change in 86Box. First candidate: with 16-bit addresses the recompiler takes the wrong registers for the address wait, so a load behind a load costs 2.3 clocks instead of 1.06 in DOS programs (about eight lines) |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
-## 3. Done
+## 3. HW vs 86Box
+
+What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. All points are still in master. What to start with is to be decided.
+
+**Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
+
+| | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
+|---|---|---|---|---|---|---|
+| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
+| H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
+| H3 | FDIV in 24-bit precision | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
+| H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
+| H5 | Wrong table entries: NOT and NEG / SETcc / shift by CL / CALL by register | 1 / 1 to 2 / 4 / 2 | 3 / 3 / 1 / 4 | compiled code | Pentium | small |
+| H6 | REP MOVS and REP STOS: too slow in the cache, too fast outside. Only both together | copy of 1 KB: 268; of 1 MB: 24 ms | 773; 3.4 ms | every program that copies or fills with REP | 486 and up, so it needs a branch for the Pentium | medium to large |
+| H7 | MMX: EMMS and the change between MMX and x87. Only both together, today's sum is about right | EMMS 1, the change 38 and 57 | 100, 0 | programs that use EMMS often without x87 | Pentium MMX | small to medium |
+| H8 | System work: page fault / #GP / task switch, each there and back; MOV to CR0 / to CR3 | 122 / 103 / 387; 22 / 73 | 43 / 76 / 58; 6 / 21 | Windows, DOS extenders; probably too rare to notice | Pentium | small |
+| H9 | Branches: a wrong guess is free, a pair with a branch costs too much. Mending the pairs alone makes it worse | wrong guess 4 or 5, pair 1 | 0, 2 | all code, up to 21% in one small program | Pentium | medium to large; only after H3 to H6, costs host time |
+| H10 | Any other read or write that misses the cache | 16 to 48 more for a read, about 10 for a write | 0 | programs with much data | all | large, slows 86Box itself: not before H6 was tried |
+
+**Results and exceptions**
+
+| | What | Who feels it | Processors changed | Size |
+|---|---|---|---|---|
+| H11 | 16-bit call gate with parameters, called with ESP above 64 KB: the parameters are read from the wrong place. A plain mistake | 32-bit code that calls 16-bit system code through such a gate | 386 and up | small, 3 lines |
+| H12 | ENTER with 32-bit operands on a 16-bit stack loses the upper half of ESP | DOS extenders | 386 and up | small |
+| H13 | XLAT (interpreter only) and ENTER don't check every segment limit | 16-bit protected mode with small segments | 286 and up | small |
+| H14 | Page faults: a wrong bit in the error code when the processor itself reads a descriptor or uses the ring 0 stack; CR2 up to 3 bytes too far; a missing accessed bit | the page fault handler of a system: a wrong hint, never a wrong page | 386 and up | small, about 10 lines |
+| H15 | INT n in V86 mode with VME saves the wrong flags | DOS windows, if Windows 95/98 or EMM386 use VME: look at CR4 in a guest first | those with VME | small |
+| H16 | Near jumps, gates, INT and IRETD out of the code segment, and instructions over 15 bytes, give no exception | debuggers, crash messages, copy protection | all | medium; a test at every jump may cost speed |
+
+To be measured first: reads from I/O ports. One port takes about 115 clocks on this board and 7 to 12 in 86Box; games wait on others (3DAh, 201h, 40h).
+
+Left as they are:
+- x87 with 53 instead of 64 bits, and no x87 pointers in the recompiler: chosen for speed, both have a setting.
+- Last digits and flags of the softfloat x87, breakpoints in the debug registers: both settings are off by default, and hardly anybody would notice.
+- RDTSC in a DOS window: this chip refuses it, 86Box allows it. Being exact would only break programs that work today.
+
+## 4. Done
 
 68 merged pull requests with our changes, newest first. Point = the number it had on this list.
 
