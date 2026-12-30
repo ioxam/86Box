@@ -20,7 +20,7 @@ Only points that bring clearly more than a few percent, in several programs.
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
 | A36 | Olivetti M240 and M19: "RT Clock Fail" in the self-test at some speeds | sent: [#10717](https://github.com/86Box/86Box/pull/10717) |
-| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang at 7.16 MHz with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | fix written, being tested |
+| A37 | IBM PC (both models), 3270 PC and Pravetz 16 hang at 7.16 MHz with an empty screen. They need the I/O wait states that master now gives only to the IBM XT | fix written: 8 of 96 starts hang before, none after; all tests pass on three hosts. Waits for the independent review |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
@@ -32,7 +32,7 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 
 | | What | Real chip, clocks | 86Box, clocks | Who feels it | Processors changed | Size |
 |---|---|---|---|---|---|---|
-| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3); the independent check comes next | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
+| H1 | 16-bit addresses: the recompiler waits for the wrong registers (`[BX]` waits for AX and CX, never for BX). A plain mistake. **In work:** the makers' manuals support the fix for nearly all processors (not for the VIA C3). First result: 0.78 instead of 2.28 clocks for each load in a row, the real chip takes 1.06. The independent check comes next | 1.06 for each load in a row | 2.28 | DOS in real mode, 16-bit Windows code | all with the recompiler | small, 8 lines |
 | H2 | 32-bit addresses: no wait for a table index without a base, and some waits are paid twice. **In work**, together with H1 | 1 | 0, or 2 | 32-bit games, Windows 95/98 | index: nearly all; paid twice: Pentium | small |
 | H3 | FDIV in 24-bit precision | 19 | 34 to 39 | games that set 24 bits | Pentium | small |
 | H4 | Integer work beside FDIV, FADD and others is paid on top instead of running meanwhile | FDIV and 38 short instructions: 39 | 73 | 3D games | Pentium | medium |
