@@ -45,6 +45,7 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 | H18 | Wrong or missing target registers, so the next instruction waits for nothing or does not wait: LES; by reading the code also MOVZX, BSWAP, SHLD and MOVD | LES in 16-bit code: 3.9 | 4.6, 5.5 with H1 mended | 16-bit code with far pointers | all with the recompiler | small; with H5 |
 | H19 | A row of 16-bit loads and stores costs about 10 clocks too much, once a row. Likely not because of the 16-bit code: 86Box charges about 9 clocks when a page is used for the first time, and a change of mode makes every page new. Read in the code, not tested yet | - | about 10 more | not known | not known | not known |
 | H21 | 6x86: a wait for an address costs 0, 2 or 4 clocks, Cyrix's manual says 2. Found while working on H1 | 2, by the manual | 0, 2 or 4 | 32-bit code | 6x86, 6x86MX, MII | small |
+| H22 | Small mistakes in how waits are counted: a wait is lost between two compiled blocks (Pentium); the second instruction of a pair is read with the 16 or 32-bit address size of the first (Pentium, WinChip 2); PUSH and POP in a row wait for each other, against Intel's and AMD's word (486, WinChip, 6x86). Read in the code while working on H1. **After H1, H2, H3 and H5.** First count how often each one happens in Doom, Quake and Windows 98; what hardly ever happens is dropped | - | - | not known | see left | small each |
 
 **Results and exceptions**
 
