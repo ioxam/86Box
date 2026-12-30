@@ -11,7 +11,7 @@ Only points that bring clearly more than a few percent, in several programs.
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
 | S34 | Writes to VGA memory in DOS games | Doom +19%, Duke Nukem 3D +14%, Keen 4 story +5% | +26%, +19%, +6% | +30%, +25%, +18% | sent: [#10518](https://github.com/86Box/86Box/pull/10518) |
-| S40 | 286 and 386 PCs with the exact timer chip: one timer event per clock instead of two | Doom +8%, DOS prompt with EMM386 +7%, 286 BASIC +11% | +10%, +10%, +9% | +8%, +6%, +11% | reviewed twice, no fault left; complete tests on all three hosts give the same as master. The final version is being measured once more, then it is sent |
+| S40 | 286 and 386 PCs with the exact timer chip: one timer event per clock instead of two | Doom +9%, DOS prompt with EMM386 +11%, 286 BASIC +14% | +9%, +9%, +9% | +10%, +7%, +12% | sent: [#10692](https://github.com/86Box/86Box/pull/10692) |
 | S41 | Loading segment registers in real mode (DOS and the BIOS) | Pentium II, DOS prompt +8% | +8% | +13% | ready, no fault found. Games and Windows gain nothing. To be decided together with S42 |
 | S42 | Far jumps and interrupts in real mode, on top of S41 | Pentium II, DOS prompt +10%, QBasic +5%; with S41 +19% at the prompt | +11%, +13%; +18% | +17%, +19%; +34%, now at full speed | written and reviewed, corrections in work. Games and Windows gain nothing. To be decided: worth about 230 lines? |
 | S30 | Regression check: before our first change, 27 December, master now, and master with the fixes in progress | all programs | all programs | all programs | the tool is ready; the comparison runs when the PCs are free, and again after larger merges |
