@@ -10,7 +10,10 @@ Only points that bring clearly more than a few percent, in several programs.
 
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
-| S44 | Reported on Discord: HTML pages, Explorer and Windows Help are slow in Windows 98 | - | - | - | **being looked into, first figures.** Pentium II 450 with a Voodoo 3, no limit. On the 9950X3D today's master runs a small page and Windows Help 2 to 2.4 times as fast as a version of September; it comes from more memory for compiled code: with the old size today's version is as slow as in September. Still below full speed on the 3970X: scrolling a very long page and refreshing My Computer, for moments. Next: find the cause of these two, and a long text without HTML |
+| S44 | Memory that once held program code stays watched, so every write to it takes a slow path, also when that code no longer runs. Seen when scrolling a long page after other programs: about 18% of the main thread on the 9950X3D, 1% if the page is opened first. May help any program that runs after others. Way: stop watching a page when its old code is gone or unused | 3.1 today, 4.0 with a small code memory | 1.6 today, 2.6 | 0.74 today, 0.84 | **likely cause, being proven now.** Figures: long page, times real speed. The second figure shows what may be possible, not a promise. This is the old point S33: then 7-Zip saved about 7% processor time and five games nothing, but HTML was not tried |
+| S45 | Short drops when a window opens for the first time: compiling new code takes about 16% of the main thread on the 9950X3D, 2% the second time. Likely the same at the start of Windows and of programs. Ways: compile a block after 4 to 16 runs instead of at the second, or make compiling cheaper | 93% | 85% | 37 to 48% | **likely cause, being counted.** Figures: lowest half second at normal speed while folders open, % of real speed. Compiling later changes the timing of the emulated PC, so that way needs a decision |
+
+S44 and S45 come from a report on Discord: HTML pages, Explorer and Windows Help are slow in Windows 98. Its main cause, too little room for compiled code, is already mended in master: with the old size a small page runs at 2.4 times real speed on the M6, today at 5.9 (9950X3D 1.9 and 4.6, 3970X 0.75 and 1.53). S44 and S45 are what is left. All figures: Pentium II 450 with a Voodoo3, one or two runs. Still to try: a long text without HTML.
 
 **Regression check, 30 December (was S30):** master of 20 December, of 27 December and of 30 December on all three PCs. Nothing got slower but the DOS prompt, mended with [#10729](https://github.com/86Box/86Box/pull/10729). To be repeated after larger merges.
 
@@ -190,8 +193,8 @@ The full earlier log and all details are in the [version of 29 December](https:/
 |---|---|
 | S2, S21, S24: timers (cheaper insertion, fewer events) | exact, but the gain was too small |
 | S26, S28, S29: more on jumps between blocks | 0-4% in most programs (more only in Cinebench, 7-Zip or Doom), for a large or risky change |
-| S33, S36: pages that once held code; an empty instruction on ARM64 | too small, or 7-Zip only |
-| S8: self-modifying code and very large programs | costs 0.4 to 1.2% at most |
+| S36: an empty instruction on ARM64 | too small |
+| S8: self-modifying code and very large programs | costs 0.4 to 1.2% at most in games. In HTML pages and Explorer room for large programs did matter; master has it now, and still more brings nothing on x86-64 |
 | S7, S37, S38: Voodoo thread priority, four threads by default, choosing the number of threads | no gain, or in one game only; the setting for four threads is there |
 | Less bookkeeping of cycles and flags, a better choice of registers | 1-4%, with a risk to the guest's timing |
 | S9, S11, A2, A5, A7, A15: need games, cards or old PCs we don't have, or nobody knows what a real CPU does | – |
