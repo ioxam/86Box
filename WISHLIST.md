@@ -1,6 +1,6 @@
 # 86Box wishlist
 
-Last updated 29 December 2026 (upstream master `fbbb7f1ff`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
+Last updated 30 December 2026 (upstream master `59ecb8ba9`). Finished points move to Done with their pull request; dropped ones to the short list at the end with the reason.
 
 M6 = Apple M6 (macOS 27, ARM64), 9950X3D = Ryzen 9 9950X3D (Ubuntu 26.04, x86-64), 3970X = Threadripper 3970X (Win11, x86-64). Speed figures are with no limit, higher is better.
 
@@ -11,21 +11,20 @@ Only points that bring clearly more than a few percent, in several programs.
 | | What | M6 | 9950X3D | 3970X | Status |
 |---|---|---|---|---|---|
 | S34 | Writes to VGA memory in DOS games | Doom +19%, Duke Nukem 3D +14%, Keen 4 story +5% | +26%, +19%, +6% | +30%, +25%, +18% | sent: [#10518](https://github.com/86Box/86Box/pull/10518) |
-| S40 | 286 and 386 PCs with the exact timer chip: one timer event per clock instead of two | Doom +11%, DOS prompt with EMM386 +8%, 286 BASIC +12% | +11%, +11%, +16% | +8%, +6%, +10% | in work: figures from the older master, being measured again |
-| S41 | Loading segment registers in real mode (DOS and the BIOS) | Pentium II, DOS prompt +9% | +8% | +12% | in work: being measured and reviewed again |
-| S42 | Far jumps and interrupts in real mode, on top of S41 | Pentium II, DOS prompt +9% | +11% | +21%; with S41 from 83 to 110% of real speed | in work: a trial so far. QBasic, EDIT and a BIOS setup gain too; Doom, Keen and Windows do not. Set aside if the gain is too small for about 260 lines |
-| S30 | Regression check: before our first change, 27 December, master now, and master with the fixes in progress | all programs | all programs | all programs | in work: the tool is being written; the comparison runs when the PCs are free, and again after larger merges |
+| S40 | 286 and 386 PCs with the exact timer chip: one timer event per clock instead of two | Doom +8%, DOS prompt with EMM386 +7%, 286 BASIC +11% | +10%, +10%, +9% | +8%, +6%, +11% | reviewed twice, no fault left; complete tests on all three hosts give the same as master. The final version is being measured once more, then it is sent |
+| S41 | Loading segment registers in real mode (DOS and the BIOS) | Pentium II, DOS prompt +8% | +8% | +13% | ready, no fault found. Games and Windows gain nothing. To be decided together with S42 |
+| S42 | Far jumps and interrupts in real mode, on top of S41 | Pentium II, DOS prompt +10%, QBasic +5%; with S41 +19% at the prompt | +11%, +13%; +18% | +17%, +19%; +34%, now at full speed | written and reviewed, corrections in work. Games and Windows gain nothing. To be decided: worth about 230 lines? |
+| S30 | Regression check: before our first change, 27 December, master now, and master with the fixes in progress | all programs | all programs | all programs | the tool is ready; the comparison runs when the PCs are free, and again after larger merges |
 
 ## 2. Bugs and accuracy
 
 | | What | Status |
 |---|---|---|
-| A9 | Two differences from a real 386: 32-bit returns past 64 KB, and the upper half of ESP after POPAD | in work: both fixed, being tested on current master. No program known that depends on them |
-| A20 | S3 cards: guest time and some pictures differ from run to run, because the card draws in a thread of its own | in work: can a user notice it, and what would a cure cost |
+| A9 | Two differences from a real 386: 32-bit returns past 64 KB, and the upper half of ESP after POPAD | POPAD: sent as [#10689](https://github.com/86Box/86Box/pull/10689). The returns are set aside. No program known that depends on them |
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost | open: reproduced with two network cards on an ASUS P/I-P5MP3, whose own BIOS puts both on IRQ 15, and on a Micronics 586is. Our own test only; no real driver tried yet. A trial fix works with the newer ASUS BIOS, not with the older one; all 12 machines must be tested |
-| A31 | Compaq's own diagnostics report three errors on the Portable III 386: 105-13 (failsafe timer), 109-02 (clock rollover), 110-03 (timer 2) | in work: which of them are faults of 86Box |
+| A31 | Compaq's own diagnostics report three errors on the Portable III 386: 105-13 (failsafe timer), 109-02 (clock rollover), 110-03 (timer 2) | all three were faults of 86Box: sent as [#10690](https://github.com/86Box/86Box/pull/10690) (105-13, 110-03) and [#10691](https://github.com/86Box/86Box/pull/10691) (109-02) |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
-| A32 | Pentium and Pentium MMX: the timing of more than 20 kinds of instructions differs from Intel's documents, which partly disagree with each other | waiting for measurements on a real Pentium MMX 233. The program for it is written (2562 tests) and being corrected after a third review; nothing recorded yet |
+| A32 | Pentium and Pentium MMX: the timing of more than 20 kinds of instructions differs from Intel's documents, which partly disagree with each other | first measurements on a real Pentium MMX 233 are done: 2,951 timing cases in eight rounds, 2,607 of them settled, and compared with 86Box. More test packages are being written; what to change in 86Box is decided after those |
 | A16 | Check our speed work once `version/next` and master are merged | waiting for that merge. Look first at S23 (#10459: six names changed) and, on ARM64 with the softfloat FPU, at FNSTSW AX (#10285) |
 
 ## 3. Done
@@ -112,5 +111,6 @@ The full earlier log and all details are in the [version of 29 December](https:/
 | Less bookkeeping of cycles and flags, a better choice of registers | 1-4%, with a risk to the guest's timing |
 | S9, S11, A2, A5, A7, A15: need games, cards or old PCs we don't have, or nobody knows what a real CPU does | – |
 | A24: two active ISA ports on one interrupt line, as COM1 and COM3 on IRQ 4 | they conflict on a real PC too, so there is no defined behaviour to copy. Programs written for sharing lose nothing, and none is known that needs it |
+| A20: S3 cards, guest time and pictures differ from run to run | no fault of 86Box found: the wrong sums came from our own old DOS test. With the test repaired all memory sums are right, and times differ by at most 0.01% |
 | A30: a RapidCAD with the recompiler stops with POST error 103 | the data for a true fix is missing |
 | Two linked Voodoo 2 cards: lines from different frames with vsync off | reported on real cards too. `SET FX_GLIDE_SWAPINTERVAL=1` in the guest avoids it |
