@@ -1,0 +1,61 @@
+--- a/src/86box.c
++++ b/src/86box.c
+@@ -2201,11 +2201,41 @@
+     gdbstub_close();
+ 
+     automation_close();
++}
++
++/* For tools/perf/regress only: with REGRESS_SLOW=<n> every block of the CPU
++   takes n thousandths longer than it needs, so a comparison can be checked
++   with a build of known slowness. Without it nothing changes. */
++static uint64_t
++regress_ns(void)
++{
++    struct timespec ts;
++
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ((uint64_t) ts.tv_sec * 1000000000ULL) + (uint64_t) ts.tv_nsec;
+ }
+ 
++static void
++regress_wait(uint64_t since, int slow)
++{
++    const uint64_t now   = regress_ns();
++    const uint64_t until = now + (((now - since) * (uint64_t) slow) / 1000);
++
++    while (regress_ns() < until)
++        ;
++}
++
+ void
+ pc_run(void)
+ {
++    static int regress_slow = -1;
++    uint64_t   regress_start;
++
++    if (regress_slow < 0) {
++        const char *s = getenv("REGRESS_SLOW");
++        regress_slow  = (s != NULL) ? atoi(s) : 0;
++    }
++
+     /* Trigger a hard reset if one is pending. */
+     if (hard_reset_pending) {
+         hard_reset_pending = 0;
+@@ -2229,6 +2259,7 @@
+     /* Run a block of code: a millisecond (or ten) of the CPU's cycles, the
+        remainder carried over (pc_block.h). */
+     startblit();
++    regress_start = regress_slow ? regress_ns() : 0;
+     /* In an ACPI sleeping state the CPU stays stopped and only the timers
+        run, until a wake event. */
+     if (acpi_sleeping && !debugger_stopped())
+@@ -2249,6 +2280,8 @@
+     }
+ #endif
+     joystick_process(0); // Gameport 0
++    if (regress_slow)
++        regress_wait(regress_start, regress_slow);
+     endblit();
+ 
+     /* Done with this frame, update statistics. */

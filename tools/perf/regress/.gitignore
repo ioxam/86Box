@@ -1,0 +1,7 @@
+config.ini
+disks/
+nvr/
+out/
+runs/
+src/
+tmp/

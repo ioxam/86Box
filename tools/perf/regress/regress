@@ -1,0 +1,892 @@
+#!/usr/bin/env python3
+"""regress <command>: compares 2 to 5 builds of 86Box on several computers and says which program got slower. See README.md
+
+  prepare  <build> ...                           sources and builds of the names in builds.tsv, on every host
+  calibrate <build>                              the same build twice and once made slower on purpose; needed once a day and host
+  run      <quick|full|wide> <build> <build> ... one session; the same command again goes on where it stopped
+  confirm  <session>                             more rounds for the losses found, with the code at other positions
+  find     <good> <bad> --program <run> --host <host>   the merge that caused a loss, by halving
+  report   <session>                             the table; status <session>: what is done and what is missing"""
+import argparse
+import base64
+import collections
+import concurrent.futures
+import configparser
+import datetime
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+ZONE = datetime.datetime.now().astimezone().tzinfo
+os.environ['TZ'] = 'UTC'                         # the guest's clock is set from the host's and compared with it afterwards
+time.tzset()
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import judge
+import programs
+
+CONFIG = configparser.RawConfigParser()
+if not CONFIG.read(f'{HERE}/config.ini'):
+    sys.exit('no config.ini: copy config.example.ini and fill it in')
+HOSTS = [h for h in CONFIG.sections() if h != 'all']
+DISTURBED = 30.0                                 # % of a core used by other programs during a measured piece
+TRIES = 4                                        # of one run, until every piece of it was undisturbed
+SLOW = '35'                                      # thousandths: the build that is slower on purpose
+PADS = (55, 967)                                 # nops put in front of the memory code, for confirm
+MORE_PADS = (340, 680)                           # on the Mac also these, if the first two do not decide it
+GRACE = 60                                       # s after a run's own limit until it is given up from here (a computer that froze or left the network)
+SAY = threading.Lock()
+
+
+class Stop(Exception):
+    """Something that would make every further run on this host worthless"""
+
+
+def checksum(*files):
+    h = hashlib.sha1()
+    for f in files:
+        with open(f, 'rb') as g:
+            h.update(g.read())
+    return h.hexdigest()[:12]
+
+
+def say(*text):
+    with SAY:
+        print(f'{datetime.datetime.now(ZONE):%H:%M}', *text, flush=True)
+
+
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.new', 'w') as f:
+        json.dump(data, f)
+    os.replace(path + '.new', path)
+
+
+def host_setting(host, key, **values):
+    text = CONFIG[host][key]
+    for k, v in {**{x: CONFIG[host].get(x, '') for x in ('work', 'ssh')}, 'here': HERE, **values}.items():
+        text = text.replace('{' + k + '}', str(v))
+    return text
+
+
+# --- builds ------------------------------------------------------------------------------------------------------------
+def build_list():
+    out = {}
+    for line in open(f'{HERE}/builds.tsv'):
+        if line.strip() and not line.startswith('#'):
+            name, title, commit, more = (line.rstrip('\n').split('\t') + [''])[:4]
+            out[name] = title, commit, more.split()
+    return out
+
+
+def folder_of(name):
+    """The build folder of a name: ours are called rg-<name>, others (made elsewhere) by their own name"""
+    base = name.partition('~')[0]
+    return 'rg-' + name.replace('~', '-') if base in build_list() or re.fullmatch('m-[0-9a-f]{9}', base) else name
+
+
+def git(*args, folder=None, check=True):
+    me = {f'GIT_{w}_{k}': v for w in ('AUTHOR', 'COMMITTER') for k, v in (('NAME', 'regress'), ('EMAIL', 'regress@localhost'))}
+    r = subprocess.run(['git', '-C', folder or CONFIG['all']['repo'], *args], env={**os.environ, **me}, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f'git {" ".join(args)}: {(r.stdout + r.stderr).strip()[-600:]}')
+    return r.stdout.strip()
+
+
+def contains(commit, other):
+    return subprocess.run(['git', '-C', CONFIG['all']['repo'], 'merge-base', '--is-ancestor', other, commit], capture_output=True).returncode == 0
+
+
+def recipe(name):
+    """What a build is made from, by builds.tsv as it is now: (what is added, the same as commits and texts to compare)"""
+    base, _, pad = name.partition('~p')
+    listed = build_list()
+    if base in listed:
+        _, commit, more = listed[base]
+    else:                                        # m-<commit>: with the picks of a build it comes after, as long as it lacks them
+        commit = base.removeprefix('m-')
+        more = [m for _, c, ms in listed.values() for m in ms if m.startswith('cherry:') and contains(commit, c) and not contains(commit, m[7:])]
+        more = list(dict.fromkeys(more))
+    return more, {'commit': git('rev-parse', commit), 'more': [git('rev-parse', m.removeprefix('cherry:')) for m in more], 'pad': pad,
+                  'patches': [open(f'{HERE}/{p}').read() for p in ('slow-on-purpose.patch', 'sound-gaps.patch')]}
+
+
+def note_of(host, name):
+    return f'{HERE}/out/builds/{host}/{folder_of(name)}.json'
+
+
+def must_be_built(names, hosts):
+    """Ends the command if a build of ours is not there, or was made from something else than builds.tsv says now"""
+    old = []
+    for name in dict.fromkeys(names):
+        if folder_of(name) != name:
+            wanted = recipe(name)[1]
+            old += [f'{name} on {h}' for h in hosts if not os.path.exists(note_of(h, name)) or load(note_of(h, name)) != wanted]
+    if old:
+        sys.exit(f'not built as builds.tsv says now: {", ".join(old)}. First: ./regress prepare {" ".join(dict.fromkeys(x.split()[0] for x in old))}')
+
+
+def source(name):
+    """The source of a build in src/<name>: its commit, what is added, the two switches, and for name~p<n> a pad"""
+    pad = name.partition('~p')[2]
+    folder = f'{HERE}/src/{name.replace("~", "-")}'
+    more, wanted = recipe(name)
+    if os.path.exists(folder + '.json') and load(folder + '.json') == wanted:
+        return folder, False
+    if os.path.exists(folder):
+        git('worktree', 'remove', '--force', folder)
+    git('worktree', 'add', '--detach', folder, wanted['commit'])
+    for m, sha in zip(more, wanted['more']):
+        if m.startswith('cherry:'):
+            git('cherry-pick', sha, folder=folder)
+        else:
+            git('merge', '--no-ff', '-m', f'regress: {m}', sha, folder=folder)
+    for p in ('slow-on-purpose.patch', 'sound-gaps.patch'):
+        git('apply', f'{HERE}/{p}', folder=folder)
+    if pad:
+        path = f'{folder}/src/mem/mmu_2386.c'
+        text, n = re.subn(r'(?m)^(int +read_type = 4;\n)', r'\1\n/* moves the code behind it, never called */\n__attribute__((used, noinline)) void\n'
+                          rf'layout_pad(void)\n{{\n    __asm__ volatile(".rept {int(pad)}\\n nop\\n .endr\\n");\n}}\n', open(path).read())
+        if n != 1:
+            raise RuntimeError('no place for the pad in mmu_2386.c')
+        with open(path, 'w') as f:
+            f.write(text)
+    save(folder + '.json', wanted)
+    return folder, True
+
+
+def prepare(names, hosts):
+    """Sources and builds; a build that is there and made from the same source is left alone. Returns the names that failed."""
+    bad = set()
+    for name in names:
+        try:
+            folder, _ = source(name)
+        except RuntimeError as e:
+            say(name, 'NO SOURCE:', e)
+            bad.add(name)
+            continue
+        key = load(folder + '.json')
+
+        def make(host):
+            note = note_of(host, name)
+            if os.path.exists(note) and load(note) == key:
+                return True
+            say(host, name, 'building')
+            if os.path.exists(note):             # from now on the old one is gone, also if this fails
+                os.unlink(note)
+            r = subprocess.run(host_setting(host, 'build', source=folder, name=os.path.basename(folder), build=folder_of(name)), shell=True, capture_output=True, text=True)
+            ok = 'rc=0' in r.stdout
+            say(host, name, 'built' if ok else 'BUILD FAILED: ' + (r.stdout + r.stderr)[-500:])
+            if ok:
+                save(note, key)
+            return ok
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            if not all(pool.map(make, hosts)):
+                bad.add(name)
+    return bad
+
+
+# --- one run -----------------------------------------------------------------------------------------------------------
+def seconds_for(kind, lock):
+    return 55 if lock == 'short' else 1500 if kind == 'w98' else 600
+
+
+def start(host, run, build, slow=False, lock='lock', lane=0):
+    """Runs one job on a host and returns what guest.py found; a failure is a result too"""
+    r = {k: v for k, v in programs.RUNS[run].items() if k not in ('quick', 'full', 'wide', 'bound', 'tests', 'options', 'golden')}
+    limit = seconds_for(r['kind'], lock)
+    if r['kind'] != 'w98':
+        r.setdefault('clock', programs.CLOCK.get(r['cpu']))
+    if r['kind'] == 'dos' or r['kind'] == 'w98':
+        r['disk'] = host_setting(host, 'work') + '/disks/' + r.get('disk', 'dos')
+    job = {**r, 'binary': host_setting(host, 'binary', build=folder_of(build)), 'roms': host_setting(host, 'roms'), 'sockets': host_setting(host, 'sockets'),
+           'folder': f'{host_setting(host, "work")}/runs/{run}-{lane}', 'env': {'REGRESS_SLOW': SLOW} if slow else {}, 'limit': limit - 15}
+    coded = base64.b64encode(json.dumps(job).encode()).decode()
+    command = host_setting(host, 'run', job=coded, limit=limit, lane=lane, display=60 + lane)
+    who = CONFIG[host].get(lock) or CONFIG[host]['lock']
+    begun = time.time()
+    p = subprocess.run([*shlex.split(who), *([] if lock == 'heavy' and CONFIG[host].get('heavy') else ['regress']), 'timeout', '-k', '10', str(limit + GRACE), 'bash', '-c', command],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, errors='replace')
+    line = next((x for x in reversed(p.stdout.splitlines()) if x.startswith('RESULT ')), None)
+    try:
+        out = json.loads(line[7:]) if line else {'state': 'failed', 'parts': [], 'error': 
+                                                             ('no answer from the computer, given up' if p.returncode in (124, 137) else f'no answer (code {p.returncode})') + ': ' + (p.stdout + p.stderr)[-300:]}
+    except ValueError:
+        out = {'state': 'failed', 'parts': [], 'error': 'the answer was cut off'}
+    if 'error' in out:
+        out['error'] = ' '.join(out['error'].split())
+    out.update(host=host, run=run, build=build, when=begun)
+    raw = {k: out.pop(k) for k in ('files', 'trace', 'load', 'sound') if k in out}
+    if programs.RUNS[run]['kind'] == 'w98' and out['state'] == 'done':
+        try:
+            out['parts'], wrong = windows_parts({**out, **raw}, run)
+        except Exception as e:
+            wrong = [f'results: {type(e).__name__}: {e}']
+        if wrong:                                # a program without a result makes it a failed run, but the others are kept
+            out.update(state='failed', error='; '.join(wrong), kept={**out.get('kept', {}), 'results.json': base64.b64encode(json.dumps(raw).encode()).decode()})
+    return out
+
+
+def windows_parts(r, run):
+    """The measured pieces of a Windows 98 run: what the programs reported, in frames or points per real second. (pieces, what went wrong)"""
+    sys.path.insert(0, CONFIG['all']['suite'])
+    import run as suite
+    import scores
+    import w98
+    folder = f'{HERE}/tmp/w98-{os.getpid()}-{threading.get_ident()}'
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    for name, text in r['files'].items():
+        if '/' not in name:
+            with open(f'{folder}/{name}', 'w', encoding='cp437', newline='') as f:
+                f.write(text)
+    result, steps = w98.read_ini(f'{folder}/RESULT.INI'), w98.read_steps(f'{folder}/STEPS.TXT')
+    for k, v in scores.parse_files(folder).items():
+        result.setdefault(k, v)
+    shutil.rmtree(folder)
+    window = collections.defaultdict(dict)
+    for s in steps:
+        if s['event'] in ('begin', 'end') and (ms := suite.guest_ms(s['clock'], r['epoch'])) is not None:
+            window[s['detail'].split()[0]][s['event']] = ms / 1000
+    trace = [(0.0, 0.0)] + [(w, ms / 1000) for w, ms in r['trace']]
+    load = [(0.0, 0.0, '', 0.0, 0.0, 0)] + r['load']
+    spec = programs.RUNS[run]
+    normal, out, wrong = spec.get('normal'), [], []
+
+    def wall(emulated):
+        for (w0, e0), (w1, e1) in zip(trace, trace[1:]):
+            if e0 <= emulated <= e1:
+                return w0 + (w1 - w0) * (emulated - e0) / ((e1 - e0) or 1)
+        return trace[-1][0]
+
+    def at(w, k):
+        """Column k of the load samples at a real time"""
+        for a, b in zip(load, load[1:]):
+            if a[0] <= w <= b[0]:
+                return a[k] + (b[k] - a[k]) * (w - a[0]) / ((b[0] - a[0]) or 1)
+        return load[-1][k]
+
+    def add(name, begin, end, score, unit):
+        """score = per emulated second (frames) or for the machine at normal speed (points)"""
+        w0, w1 = wall(begin), wall(end)
+        real, emulated = w1 - w0, end - begin
+        out.append({'name': name + suffix(spec), 'mode': '100%' if normal else 'no limit', 'real_s': real, 'emu_ms': 1000 * emulated, 'all_s': at(w1, 4) - at(w0, 4),
+                    'thread_s': at(w1, 3) - at(w0, 3), 'other': round(100 * (at(w1, 1) - at(w0, 1)) / real, 1), 'value': score * emulated / real, 'unit': unit})
+        if normal and r.get('sound'):
+            t0, t1 = r['released'] + w0, r['released'] + w1
+            loud = collections.Counter(x[2] for x in r['sound'] if x[1] == 'SECOND' and t0 <= float(x[0]) <= t1 and x[10] == '1')
+            if loud:
+                found = [float(x[4]) for x in r['sound'] if x[1] == 'GAP' and x[2] == loud.most_common(1)[0][0] and t0 <= float(x[0]) <= t1]
+                out[-1]['sound'] = {'gaps': len(found), 'gap_s': sum(found) / 1000, 'longest_ms': max(found, default=0), 'seconds': real}
+
+    def read(part):
+        lines = programs.W98[part]
+        if part in ('q3', 'halflife', 'unreal'):  # the part the game times itself ends when it reports; it is looked for every 0.25 to 0.5 s
+            key = part if part != 'unreal' else 'unreal_c' + str(max(int(k[8:-8]) for k in result if re.fullmatch(r'unreal_c\d+_seconds', k)))
+            end = window[part]['end'] - 0.5
+            add(lines[0][0], end - float(result[key + '_seconds']), end, float(result[key + '_fps']), lines[0][1])
+        elif part == '3dmark':                   # where the four tests lie after the start (from pictures, scratch lead-fix/realfps.py)
+            begin = window['3dmark2000']['begin']
+            for (name, unit), key, (a, b) in zip(lines, [f'3dm_game_1_helicopter_{k}_detail' for k in ('low', 'medium', 'high')] + ['3dm_cpu_speed'],
+                                                 ((5, 33), (38, 66), (79, 107), (113, 164))):
+                add(name, begin + a, begin + b, float(result[key]), unit)
+        else:
+            name, key = {'7zip': ('7zip', '7zip_mips'), 'cinebench': ('cb_raytracing', 'cb_raytracing'), 'video': ('media_video', None),
+                         'winbench': ('winbench', 'winbench_business_graphics_winmark_99')}[part]
+            add(lines[0][0], window[name]['begin'], window[name]['end'], float(result[key]) if key else 1.0, lines[0][1])
+    for part in spec['parts']:
+        try:
+            read(part)
+        except Exception as e:                   # a broken result says so and does not take the other programs with it
+            wrong.append(f'{programs.W98[part][0][0]}: no result ({type(e).__name__}: {e})')
+    return out, wrong
+
+
+def suffix(spec):
+    return spec.get('tag', '') + (', softfloat FPU' if spec.get('softfloat') else '') + (' with music' if spec.get('gaps') else '')
+
+
+def expected(run, host, wide=False):
+    """The lines of the report that a run must give there: {(program, mode, unit): pieces that make it}. From programs.py, so that a
+    program that never runs is missed."""
+    r, out = programs.RUNS[run], collections.Counter()
+
+    def add(name, unit, normal):
+        if wide:
+            if not normal:
+                out[name, judge.WIDE, unit if r['kind'] == 'w98' else judge.PER_CYCLE if host == 'win' else judge.PER_INSTR] += 1
+        elif normal:
+            for u in ('% of real speed', judge.PER_CPU, *(['% of the time with music'] if r.get('gaps') and host == 'mac' else [])):
+                out[name, judge.NORMAL, u] += 1
+        else:
+            out[name, judge.NO_LIMIT, unit] += 1
+    for p in r['parts']:
+        if r['kind'] == 'w98':
+            for name, unit in programs.W98[p]:
+                add(name + suffix(r), unit, r.get('normal'))
+            continue
+        if p['win'] or not p.get('paced'):
+            add(p['name'], 'frames/s' if any(p.get(k) for k in ('count', 'addr', 'result')) else 'emulated s/s', False)
+        if p.get('paced'):
+            add(p['name'], None, True)
+    return out
+
+
+def measurements(r, wide=False):
+    """The lines of the report that one run gives: [{program, unit, mode, value, instr, mark, other, failed, bad}]"""
+    joined = collections.OrderedDict()
+    for p in r['parts']:                         # pieces with one name count as one (Heretic's three demos)
+        q = joined.setdefault((p['name'], p['mode']), dict.fromkeys(('real_s', 'emu_ms', 'all_s', 'thread_s', 'instructions', 'cycles', 'count', 'other', 'n'), 0))
+        for k in ('real_s', 'emu_ms', 'all_s', 'thread_s', 'instructions', 'cycles', 'count'):
+            q[k] += p.get(k) or 0
+        q['n'] += 1
+        q['other'] = max(q['other'], p['other'])
+        q.update({k: p[k] for k in ('score', 'value', 'unit', 'sound', 'top') if k in p})
+    out = []
+    for (name, mode, unit), pieces in expected(r['run'], r['host'], wide).items():
+        q = joined.get((name, judge.NO_LIMIT if mode == judge.WIDE else mode))
+        value = q and value_of(unit, q)
+        if not value:
+            continue
+        line = {'program': name, 'mode': mode, 'unit': unit, 'value': value, 'other': q['other']}
+        if r['state'] != 'done':
+            line['failed'] = True
+        if q['n'] < pieces:                      # the others run at another speed: no comparison
+            line['bad'] = f'incomplete: only {q["n"]} of {pieces} pieces'
+        elif q['other'] > DISTURBED and unit != judge.PER_INSTR:            # instructions do not depend on what runs beside
+            line['bad'] = f'disturbed by other programs ({q["other"]:.0f}% of a core{", most by " + q["top"] if q.get("top") else ""})'
+        if q['instructions']:
+            line['instr'] = q['instructions'] / 1e6 / (q['emu_ms'] / 1000)
+        if mode == judge.NO_LIMIT and q['count'] and 'value' not in q:
+            # Doom and Heretic run to their end: how long that took by the guest's clock must not depend on the build
+            line['mark'] = round(q['emu_ms'])
+        out.append(line)
+    return out
+
+
+def value_of(unit, q):
+    """One piece in this unit, higher is better; None if it has no such number"""
+    emu, real = q['emu_ms'] / 1000, q['real_s']
+    if unit == '% of real speed':
+        return min(100.0, 100 * emu / real)
+    if unit == '% of the time with music':
+        return 100 * (1 - q['sound']['gap_s'] / q['sound']['seconds']) if q.get('sound') and not q['sound'].get('silent') else None
+    for u, k, per in ((judge.PER_CPU, 'all_s', 1), (judge.PER_INSTR, 'instructions', 1e9), (judge.PER_CYCLE, 'cycles', 1e9)):
+        if unit == u:
+            return emu * per / q[k] if q[k] else None
+    if 'value' in q:
+        return q['value']
+    if unit == 'emulated s/s':
+        return emu / real
+    return q['score'] * emu / real if q.get('score') else q['count'] / real if q['count'] else None
+
+
+# --- sessions ----------------------------------------------------------------------------------------------------------
+def place(session, host, run, build, n):
+    return f'{HERE}/out/{session}/{host}/{run}/{build}-r{n}.json'
+
+
+def good(path, wide):
+    """What a stored run gives: of every line the best try, first those that were not disturbed, then those of a run that did not
+    fail later. (lines, {line that is missing: why}, True if nothing is left to repeat)"""
+    if not os.path.exists(path):
+        return [], {}, False
+    best, tries = {}, load(path)
+    rank = lambda m: ('bad' in m, m.get('failed', False))
+    for r in tries:
+        for m in measurements(r, wide):
+            key = m['program'], m['mode'], m['unit']
+            if key not in best or rank(m) < rank(best[key]):
+                best[key] = {**m, 'host': r['host'], 'build': r['build'], 'when': r['when']}
+    last = tries[-1]
+    why = last.get('error') or 'the program gave no number'
+    absent = {k: why for k in expected(last['run'], last['host'], wide) if k not in best}
+    return list(best.values()), absent, not absent and not any('bad' in m or m.get('failed') for m in best.values())
+
+
+def order(builds, n):
+    """Round 1 forward, 2 backward, 3 from the middle, and so on"""
+    turned = builds[::-1] if n % 2 == 0 else builds
+    shift = (n - 1) // 2 * max(1, len(builds) // 2) % len(builds)
+    return turned[shift:] + turned[:shift]
+
+
+def session_jobs(s, host, only=None):
+    """All runs of a session on a host in their order: (run, build, round)"""
+    out, names = [], [b['name'] for b in s['builds']]
+    for n in range(1, max(s['runs'][host].values(), default=0) + 1):
+        for run, rounds in s['runs'][host].items():
+            if n <= rounds:
+                out += [(run, b, n) for b in order(names, n)]
+    out += [tuple(x) for x in s.get('extra', {}).get(host, [])]
+    return [j for j in dict.fromkeys(out) if not only or j[0] in only]
+
+
+def results(name):
+    """Every try stored in a session"""
+    for base, _, files in os.walk(f'{HERE}/out/{name}'):
+        if os.path.basename(os.path.dirname(os.path.dirname(base))) == name and not base.startswith(f'{HERE}/out/{name}/failed'):
+            for f in sorted(files):
+                if f.endswith('.json'):
+                    yield from load(f'{base}/{f}')
+
+
+def binaries(name, s):
+    """{(host, file of the build): checksums of the program that ran}"""
+    file_of, out = {b['name']: b['build'] for b in s['builds']}, collections.defaultdict(set)
+    for r in results(name):
+        if r.get('binary'):
+            out[r['host'], file_of.get(r['build'], r['build'])].add(r['binary'])
+    return out
+
+
+def keep_failed(folder, kept):
+    """Picture, log and raw results of a failed run"""
+    os.makedirs(folder, exist_ok=True)
+    for f, data in kept.items():
+        with open(f'{folder}/{os.path.basename(f)}', 'wb') as g:
+            g.write(base64.b64decode(data))
+
+
+def carry_out(name, hosts, lock='lock', only=None):
+    """Does all runs of a session that are not there yet. Returns {host: why it was stopped}"""
+    s = load(f'{HERE}/out/{name}/session.json')
+    wide = s['set'] == 'wide'
+    slow = {b['name']: b.get('slow') for b in s['builds']}
+    file_of = {b['name']: b['build'] for b in s['builds']}
+    mine, ran, stopped = checksum(f'{HERE}/guest.py', f'{HERE}/base.cfg'), binaries(name, s), {}
+
+    def one(job):
+        host, lane, run, build, n = job
+        path = place(name, host, run, build, n)
+        tries = load(path) if os.path.exists(path) else []
+        failed = 0
+        for _ in range(TRIES):                   # a disturbed run is repeated, a failed one only once more
+            if host in stopped or good(path, wide)[2] or failed > 1:
+                break
+            file = file_of.get(build, build)
+            r = start(host, run, file, slow.get(build, False), 'heavy' if wide and lock == 'lock' else lock, lane)
+            if r.get('guest', mine) != mine:
+                raise Stop(f'guest.py or base.cfg there is not the one here. First: python3 make_disks.py send {host} scripts')
+            if r.get('binary'):
+                ran[host, file].add(r['binary'])
+                if len(ran[host, file]) > 1:
+                    raise Stop(f'{build} was built again since this session began: its runs must not be mixed. Start a new session with --name')
+            r['build'] = build
+            tries.append(r)
+            if kept := r.pop('kept', None):
+                keep_failed(f'{HERE}/out/{name}/failed/{host}-{run}-{build}-r{n}-{len(tries)}', kept)
+            save(path, tries)
+            failed += r['state'] != 'done' or bool(good(path, wide)[1])
+            lines = measurements(r, wide)
+            say(host, f'round {n}', run, build, r['state'], r.get('error', ''), '; '.join(m['bad'] for m in lines if 'bad' in m and m['mode'] != judge.NORMAL)[:200],
+                ' '.join(f'{m["value"]:.4g}' for m in lines))
+
+    def guarded(host, *job):
+        try:
+            guard(lambda: one((host, *job)), host)
+        except Stop as e:
+            if host not in stopped:
+                stopped[host] = str(e)
+                say(host, 'STOPPED:', e)
+
+    def lane_of(host):
+        jobs = [j for j in session_jobs(s, host, only) if not good(place(name, host, *j), wide)[2]]
+        say(host, len(jobs), 'runs to do')
+        lanes = int(CONFIG[host].get('lanes', 1)) if wide else 1
+        side = [j for j in jobs if lanes > 1 and not programs.RUNS[j[0]].get('alone')]
+        free = list(range(lanes))
+
+        def with_lane(j):
+            with SAY:
+                lane = free.pop()
+            try:
+                guarded(host, lane, *j)
+            finally:
+                free.append(lane)
+        with concurrent.futures.ThreadPoolExecutor(lanes) as pool:
+            list(pool.map(with_lane, side))
+        for j in jobs:
+            if j not in side:
+                guarded(host, 0, *j)
+
+    with concurrent.futures.ThreadPoolExecutor(max(1, len(hosts))) as pool:
+        list(pool.map(lane_of, hosts))
+    return stopped
+
+
+def guard(call, host):
+    """Nothing that happens to one run may end the others"""
+    try:
+        call()
+    except Stop:
+        raise
+    except Exception as e:
+        say(host, 'ERROR', type(e).__name__, e)
+
+
+def new_session(name, which, builds, hosts, rounds=None, only=None):
+    """Writes out/<name>/session.json. If it is there, the session goes on: builds and set must be the same, programs and rounds are added"""
+    path = f'{HERE}/out/{name}/session.json'
+    names = [b['build'] for b in builds]
+    must_be_built(names, hosts)
+    made = {}
+    for n in names:
+        if folder_of(n) != n:
+            more, r = recipe(n)
+            text = ' + '.join([r['commit'][:9], *(f'{m} ({sha[:9]})' for m, sha in zip(more, r['more']))])
+            made[n] = [hashlib.sha1(json.dumps(r).encode()).hexdigest()[:12], text]
+    old = load(path) if os.path.exists(path) else {'runs': {}}
+    if 'set' in old and (old['set'], old['builds']) != (which, builds):
+        sys.exit(f'{name} exists with other builds or another set: give the new one another name with --name')
+    if changed := [n for n in made if old.get('made', made).get(n) != made[n]]:
+        sys.exit(f'{", ".join(changed)}: builds.tsv has something else now than when {name} began. Its runs must not be mixed: start a new session with --name')
+    runs = {}
+    for h in hosts:
+        r = dict(old['runs'].get(h, {}))
+        # a run that is in no set of this host has no disk there
+        for run in [k for k in only if any(h in programs.RUNS[k].get(w, ()) for w in ('quick', 'full', 'wide'))] if only else programs.chosen(which, h):
+            n = rounds or (1 if which == 'wide' else 3)
+            r[run] = max(r.get(run, 0), min(n, programs.RUNS[run].get('rounds', n)))
+        runs[h] = {k: r[k] for k in programs.RUNS if k in r}
+    save(path, {**old, 'set': which, 'builds': builds, 'made': made, 'runs': {**old['runs'], **runs}})
+
+
+def repeat_noisy(name, hosts, lock='lock', only=None):
+    """More rounds where the first ones do not settle it: three for a DOS program whose runs differ too much (Windows 98 runs are
+    long: there only in the calibration), one for a counted line above its limit that has no host instructions to rely on"""
+    path = f'{HERE}/out/{name}/session.json'
+    s = load(path)
+    table = make_report(name)[1]
+    calibration = name.startswith('cal-')
+    more = collections.defaultdict(dict)
+    for program, unit, mode, host, x in table:
+        if host not in hosts:
+            continue
+        run = run_of(s, host, program, mode, unit)
+        if only and run not in only:
+            continue
+        n = s['runs'][host][run]
+        if mode == judge.WIDE:
+            if n == 1 and unit != judge.PER_INSTR and any('time it' in w for w in x['why']):
+                more[host][run] = 2
+        elif mode == judge.NO_LIMIT and n == 3 and (calibration or programs.RUNS[run]['kind'] != 'w98') and x['noise'] is not None and (
+                x['noise'] >= judge.LIMIT or judge.TWO_GROUPS in x['why']):
+            more[host][run] = 6
+    if not more:
+        return {}
+    for host, runs in more.items():
+        say(host, 'more rounds for', ', '.join(runs))
+        s['runs'][host].update(runs)
+    save(path, s)
+    return carry_out(name, list(more), lock, only)
+
+
+def run_of(s, host, program, mode, unit):
+    """The run of a session that gives this line"""
+    return next(run for run in s['runs'][host] if (program, mode, unit) in expected(run, host, s['set'] == 'wide'))
+
+
+def all_lines(name):
+    """(session, all measurements, what is missing: (host, run, build, round, lines, why))"""
+    s = load(f'{HERE}/out/{name}/session.json')
+    wide = s['set'] == 'wide'
+    out, missing = [], []
+    for host in s['runs']:
+        for run, build, n in session_jobs(s, host):
+            path = place(name, host, run, build, n)
+            lines, absent, _ = good(path, wide)
+            out += [{**m, 'round': n, 'build': build, 'run': run} for m in lines]
+            if not os.path.exists(path):
+                absent = dict.fromkeys(expected(run, host, wide), 'not run yet')
+            if absent:
+                missing.append((host, run, build, n, list(absent), next(iter(absent.values()))))
+    return s, out, missing
+
+
+def days_of(lines, host):
+    return {datetime.datetime.fromtimestamp(m['when'], ZONE).strftime('%Y-%m-%d') for m in lines if m['host'] == host}
+
+
+def calibrated(host, days):
+    """The calibration of this host for these days, or None if one day has none. Several of one day count together"""
+    found = collections.defaultdict(list)
+    base = f'{HERE}/out'
+    for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if name.startswith('cal-') and os.path.exists(f'{base}/{name}/session.json'):
+            s, lines, _ = all_lines(name)
+            lines = [m for m in lines if m['host'] == host]
+            if lines:
+                bound = {n for r in programs.RUNS.values() if r.get('bound') for n in (p['name'] for p in r['parts'])} | {'7-Zip', 'Cinebench 2000'}
+                required = [p for run in s['runs'][host] for p, mode, _ in expected(run, host) if mode == judge.NO_LIMIT]
+                c = judge.calibration(lines, bound, required)
+                for d in days_of(lines, host):
+                    found[d].append(c)
+    if not days or not all(d in found for d in days):
+        return None
+    all_of = [c for d in sorted(days) for c in found[d]]
+    parts = {k: {p: [c[k][p] for c in all_of if p in c[k]] for p in dict.fromkeys(p for c in all_of for p in c[k])} for k in ('programs', 'floor', 'slow')}
+    return {'passed': all(c['passed'] for c in all_of), 'why': list(dict.fromkeys(w for c in all_of for w in c['why'])),
+            'programs': {p: '; '.join(dict.fromkeys(w for w in v if w)) for p, v in parts['programs'].items()},
+            'floor': {p: max(v) for p, v in parts['floor'].items()}, 'slow': {p: v[-1] for p, v in parts['slow'].items()}}
+
+
+def make_report(name):
+    s, lines, missing = all_lines(name)
+    names, hosts = [b['name'] for b in s['builds']], {h: CONFIG[h]['title'] for h in s['runs']}
+    wide = s['set'] == 'wide'
+    shown = [m for m in lines if m['build'] in names]
+    planned, wanted = {}, {}
+    for host, runs in s['runs'].items():         # every line that must come, whether it came or not
+        for run, rounds in runs.items():
+            for program, mode, unit in expected(run, host, wide):
+                planned[program, unit, mode, host] = {}
+                wanted[program, host] = rounds
+    for host, _, build, _, absent, why in missing:
+        for program, mode, unit in absent:
+            planned[program, unit, mode, host][build] = why
+    for m in shown:
+        if 'bad' in m:
+            planned[m['program'], m['unit'], m['mode'], m['host']][m['build']] = m['bad']
+    weak = {(h, judge.NORMAL, judge.PER_CPU): 'the M6 changes its clock at normal speed, so the load says little' for h in hosts if h == 'mac'}
+    text, table = judge.report(names, shown, hosts, 0 if wide else wanted, {b['name']: b['title'] for b in s['builds']},
+                               {h: calibrated(h, days_of(shown, h)) for h in hosts}, weak, positions(lines, names), planned)
+    file_of, ran = {b['name']: b['build'] for b in s['builds']}, binaries(name, s)
+    text += '\nBuilds, with the checksum of the program that ran:\n'
+    for b in dict.fromkeys(file_of.values()):
+        text += f'- {b}: {s["made"][b][1] if b in s.get("made", {}) else "made elsewhere"} (' + ', '.join(
+            f'{t} {" AND ".join(sorted(ran[h, b])) or "-"}' for h, t in hosts.items()) + ')\n'
+    if missing:
+        text += '\nMissing results:\n' + ''.join(f'- {hosts[h]}, {run}, {b}, round {n}: {", ".join(dict.fromkeys(p for p, _, _ in absent))}: {why}\n' for h, run, b, n, absent, why in missing[:40])
+        if len(missing) > 40:
+            text += f'- and {len(missing) - 40} more\n'
+    ends = collections.Counter((r['host'], r['run'], r['build'], 'had to be killed' if r.get('killed') else f'ended with code {r["exit"]}')
+                               for r in results(name) if r.get('killed') or r.get('exit'))
+    if ends:
+        text += '\n86Box did not end properly:\n' + ''.join(f'- {hosts.get(h, h)}, {run}, {b}: {how}, {n} times\n' for (h, run, b, how), n in sorted(ends.items()))
+    return text, table
+
+
+def positions(lines, names):
+    """What confirm found: {(program, unit, mode, host): {(a, b): judge.confirm()}}"""
+    groups, out = collections.defaultdict(lambda: collections.defaultdict(list)), collections.defaultdict(dict)
+    for m in lines:
+        if m['mode'] != judge.WIDE and 'bad' not in m:
+            groups[m['program'], m['unit'], m['mode'], m['host']][m['build']].append(m['value'])
+    for key, g in groups.items():
+        pads = {b: [g[x] for x in (b, *(f'{b}~p{p}' for p in PADS + MORE_PADS)) if g.get(x)] for b in names}
+        for a, b in ((a, b) for i, a in enumerate(names) for b in names[i + 1:]):
+            if len(pads[a]) > 1 and len(pads[b]) > 1:
+                out[key][a, b] = judge.confirm(pads[a], pads[b], key[1])
+    return out
+
+
+def confirm(name, hosts, rounds):
+    """Measures the losses of a session again: the two builds as they are and with the code at two other positions"""
+    table = make_report(name)[1]
+    path = f'{HERE}/out/{name}/session.json'
+    s = load(path)
+    todo = collections.defaultdict(set)
+    for program, unit, mode, host, x in table:
+        if mode != judge.WIDE and host in hosts and not (host == 'mac' and unit == judge.PER_CPU):
+            run = run_of(s, host, program, mode, unit)
+            todo[host].update((run, b) for pair in x['losses'] for b in pair)
+    todo = {h: v for h, v in todo.items() if v}
+    if not todo:
+        sys.exit('no loss to confirm')
+    builds = {b['name']: b['build'] for b in s['builds']}
+    if any(builds[b] != b or folder_of(b) == b for v in todo.values() for _, b in v):
+        sys.exit('confirm needs builds from builds.tsv: it makes them again with the code at other positions')
+    must_be_built([b for v in todo.values() for _, b in v], list(todo))
+
+    def more(host, runs, pads):
+        """Rounds of these runs with the pads, and as many again without one if there are none yet"""
+        failed = prepare(sorted({f'{b}~p{p}' for _, b in runs for p in pads}), [host])
+        if failed:
+            say('without', failed)
+        extra = s.setdefault('extra', {}).setdefault(host, [])
+        for n in range(1, rounds + 1):
+            for run in sorted({r for r, _ in runs}):
+                names = [b for r, b in sorted(runs) if r == run]
+                new = [[run, x, s['runs'][host][run] + n] for x in order(names, n)] if pads == PADS else []
+                new += [[run, x, n] for x in order([f'{b}~p{p}' for p in pads for b in names if f'{b}~p{p}' not in failed], n)]
+                extra += [x for x in new if x not in extra]
+    for host, runs in todo.items():
+        more(host, runs, PADS)
+    save(path, s)
+    stopped = carry_out(name, list(todo))
+    if 'mac' in todo and not stopped:            # there the position moves the speed so much that three are often too few
+        open_runs = {run_of(s, h, program, mode, unit) for (program, unit, mode, h), found in positions(all_lines(name)[1], list(builds)).items()
+                     if h == 'mac' and any(f[0] != judge.SLOWER and f[1].startswith('the position') for f in found.values())}
+        again = {(r, b) for r, b in todo['mac'] if r in open_runs}
+        if again:
+            say('mac two more positions for', ', '.join(sorted(open_runs)))
+            more('mac', again, MORE_PADS)
+            save(path, s)
+            stopped = carry_out(name, ['mac'])
+    return stopped
+
+
+def find(good_one, bad_one, run, host):
+    """Halving over the merges between two commits. Goes on where it stopped, because every step is a session of its own."""
+    listed = build_list()
+    sha = [git('rev-parse', listed[x][1] if x in listed else x) for x in (good_one, bad_one)]
+    line = [sha[0], *git('rev-list', '--first-parent', '--reverse', f'{sha[0]}..{sha[1]}').split()]
+    if line[-1] != sha[1] or len(line) < 2:
+        sys.exit('the second build must come after the first on master. What a build has on top of its commit (the branches in builds.tsv) is not '
+                 'searched: give each branch a line of its own there and compare them with run')
+    name_of = lambda i: 'm-' + line[i][:9]       # always the bare merge, with the picks it needs (see recipe), also for the two ends
+    last = len(line) - 1
+    if prepare([name_of(0), name_of(last)], [host]):
+        sys.exit('the two ends do not build')
+
+    def compare(indexes, rounds):
+        """Measures these merges side by side: (all measurements, the lines of the report)"""
+        names = [name_of(i) for i in indexes]
+        session = f'find-{host}-{run}-' + '-'.join(n[2:] for n in names)
+        new_session(session, 'full', [{'name': n, 'build': n, 'title': n} for n in names], [host], rounds, [run])
+        if stopped := carry_out(session, [host]):
+            sys.exit(f'stopped: {stopped[host]}')
+        return all_lines(session)[1], {l[0]: l for l in make_report(session)[1] if l[2] == judge.NO_LIMIT}
+
+    for rounds in (3, 6):
+        _, table = compare((0, last), rounds)
+        lost = {p: l[4]['total'] for p, l in table.items() if l[4]['verdict'] == judge.SLOWER}
+        if lost:
+            break
+    else:
+        sys.exit(f'the two ends show no certain loss in {run} on {host}, so there is nothing to look for: ' + ', '.join(
+            f'{p} {judge.signed(l[4]["total"]) if l[4]["total"] is not None else "no result"}' for p, l in table.items()))
+    program = min(lost, key=lost.get)
+    say(f'looking for the loss of {program}: {judge.signed(lost[program])} from {name_of(0)} to {name_of(last)}')
+    low, high, skipped = 0, last, set()
+    while middle := [i for i in range(low + 1, high) if i not in skipped]:
+        i = min(middle, key=lambda k: abs(k - (low + high) / 2))
+        if prepare([name_of(i)], [host]):
+            skipped.add(i)                       # does not build: take a neighbour
+            continue
+        for rounds in (3, 6):
+            side = which_side(compare((0, i, last), rounds)[0], [name_of(0), name_of(i), name_of(last)], program)
+            if side:
+                break
+        say(f'{high - low - 1} merges left; {name_of(i)} is like', side or 'neither clearly')
+        if side is None:
+            skipped.add(i)
+        elif side == 'good':
+            low = i
+        else:
+            high = i
+    sure, text = high - low == 1, ''
+    if sure and (low, high) != (0, last):        # the step itself must show it: halving also ends when a loss has several causes
+        x = compare((low, high), 6)[1][program][4]
+        change, noise = x['total'], x['noise']
+        sure = change is not None and noise is not None and -change > noise and change <= 0.6 * lost[program]
+        text = '' if change is None else f'This step alone: {judge.signed(change)}, noise {noise or 0:.1f}%, of {judge.signed(lost[program])} in all.'
+    print(f'\n{"Found" if sure else "NOT certain, the halving ended here"}: {program}')
+    for i in range(low + 1, high + 1):
+        print(git('log', '-1', '--format=%h %cs %s%n    %b', line[i]).split('\n\n')[0])
+    if text:
+        print(text)
+    if not sure:
+        print('Then the loss has several causes, or lies in a merge that did not build or could not be measured clearly.')
+    print('Measured, not proven: on the Mac the position of the code alone can do this. Check with confirm, or on another host.')
+
+
+def which_side(lines, names, program):
+    """Is the middle build like the good or like the bad end? By speed. Host instructions repeat better and are used instead, but
+    only if they explain the loss: more of them, and at least 70% of its size"""
+    def middle(key):
+        groups = [[m[key] for m in lines if m['build'] == n and m['program'] == program and m['mode'] == judge.NO_LIMIT and m.get(key) and 'bad' not in m] for n in names]
+        return [judge.statistics.median(g) for g in groups] if all(groups) else None
+    speed, instr = middle('value'), middle('instr')
+    if not speed or speed[2] >= speed[0]:
+        return None
+    a, m, b = speed
+    if instr and 100 * (instr[2] / instr[0] - 1) > judge.INSTR and instr[2] / instr[0] - 1 >= 0.7 * (speed[0] / speed[2] - 1):
+        a, m, b = instr
+    where = (m - a) / (b - a)                    # 0 = like the good end, 1 = like the bad one
+    return 'good' if where < 0.35 else 'bad' if where > 0.65 else None
+
+
+# --- commands ----------------------------------------------------------------------------------------------------------
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('command', choices=['prepare', 'calibrate', 'run', 'confirm', 'find', 'report', 'status'])
+    p.add_argument('what', nargs='+')
+    p.add_argument('--hosts', '--host', default=','.join(HOSTS), help='default: all')
+    p.add_argument('--rounds', type=int, help='default: 3, wide 1; more where the runs differ too much')
+    p.add_argument('--name', help='name of the session (default: set and date)')
+    p.add_argument('--program', help='find: a run of programs.py, for example p2 or keen')
+    p.add_argument('--only', help='only these runs of programs.py, separated by commas')
+    p.add_argument('--short', action='store_true', help='a try-out of the tool: uses the lock for tests under 60 s')
+    a = p.parse_args()
+    hosts, today, lock = a.hosts.split(','), datetime.datetime.now(ZONE).strftime('%Y%m%d'), 'short' if a.short else 'lock'
+    if unknown := set(hosts) - set(HOSTS):
+        sys.exit(f'unknown host {unknown}; known: {", ".join(HOSTS)}')
+    only = a.only and a.only.split(',')
+    if only and (unknown := set(only) - set(programs.RUNS)):
+        sys.exit(f'unknown run {unknown}; known: {", ".join(programs.RUNS)}')
+    known = build_list()
+    if a.command == 'prepare':
+        if unknown := set(a.what) - set(known):
+            sys.exit(f'not in builds.tsv: {unknown}')
+        sys.exit(f'failed: {bad}' if (bad := prepare(a.what, hosts)) else 0)
+    stopped = {}
+    if a.command == 'calibrate':
+        name, b = a.name or f'cal-{today}', a.what[0]
+        if not name.startswith('cal-'):
+            sys.exit('the name of a calibration begins with cal-')
+        new_session(name, 'quick', [{'name': 'same1', 'build': b, 'title': b}, {'name': 'same2', 'build': b, 'title': 'the same'},
+                                    {'name': 'slow', 'build': b, 'title': 'slower on purpose', 'slow': True}], hosts, a.rounds, only)
+        stopped = carry_out(name, hosts, lock, only) or repeat_noisy(name, hosts, lock, only)
+        lines = all_lines(name)[1]
+        for h in hosts:
+            c = calibrated(h, days_of(lines, h)) or {'passed': False, 'why': ['no runs'], 'programs': {}, 'floor': {}, 'slow': {}}
+            print(f'\n{CONFIG[h]["title"]}: calibration', 'passed' if c['passed'] else 'NOT PASSED: ' + '; '.join(c['why']))
+            for p, why in c['programs'].items():
+                if p in c['slow']:
+                    print(f'  {p}: equal builds {c["floor"][p]:.1f}% apart, slow build {judge.signed(c["slow"][p])}' + (f'; {why}' if why else ''))
+    elif a.command == 'run':
+        which, builds = a.what[0], a.what[1:]
+        if which not in ('quick', 'full', 'wide') or not 2 <= len(builds) <= 5 or len(set(builds)) != len(builds):
+            sys.exit('run <quick|full|wide> and 2 to 5 different builds, oldest first')
+        name = a.name or f'{which}-{today}'
+        new_session(name, which, [{'name': b, 'build': b, 'title': known[b][0] if b in known else b} for b in builds], hosts, a.rounds, only)
+        stopped = carry_out(name, hosts, lock, only) or repeat_noisy(name, hosts, lock, only)
+        print(make_report(name)[0])
+    elif a.command == 'confirm':
+        stopped = confirm(a.what[0], hosts, a.rounds or 3)
+        print(make_report(a.what[0])[0])
+    elif a.command == 'find':
+        if len(a.what) != 2 or a.program not in programs.RUNS or len(hosts) != 1:
+            sys.exit('find <good> <bad> --program <run> --host <one host>')
+        find(*a.what, a.program, hosts[0])
+    elif a.command == 'report':
+        text = make_report(a.what[0])[0]
+        with open(f'{HERE}/out/{a.what[0]}/report.md', 'w') as f:
+            f.write(text)
+        print(text)
+    else:
+        s, _, missing = all_lines(a.what[0])
+        for h in s['runs']:
+            jobs = session_jobs(s, h)
+            done = sum(good(place(a.what[0], h, *j), s['set'] == 'wide')[2] for j in jobs)
+            print(f'{CONFIG[h]["title"]}: {done} of {len(jobs)} runs done, {sum(m[0] == h for m in missing)} with something missing')
+    if stopped:
+        sys.exit('STOPPED: ' + '; '.join(f'{CONFIG[h]["title"]}: {why}' for h, why in stopped.items()))
+
+
+if __name__ == '__main__':
+    main()

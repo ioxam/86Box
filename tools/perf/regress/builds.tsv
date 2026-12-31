@@ -1,0 +1,18 @@
+# name <tab> title <tab> commit <tab> what is added, separated by spaces: a branch or commit is merged, cherry:<commit> is picked
+# Every build also gets slow-on-purpose.patch and sound-gaps.patch; both do nothing unless a run switches them on.
+# now, fixes: set the commit to the current master before use, take branches off the list that were merged there, then prepare.
+# before = the parent of the merge of our first pull request (#10098, a999bf386, 20 December 2026). The pick (36c8336ef, #10099)
+# is needed: without it an optimized build on the Mac calls a wrong "poll" in the network code, which keeps a core busy and hangs at the end.
+before	before our changes (20 Dec)	cd7e3f5d0baca5a7e9ec3f995aa94aeb60e747b9	cherry:36c8336ef
+dec27	master 27 Dec	2b487e1621d45908e579a17d38a10c43428aeae4	
+now	master 30 Dec	59ecb8ba9f5c5bd8ea4cbd60468aca3af92d1854	
+fixes	master 30 Dec + our open changes	59ecb8ba9f5c5bd8ea4cbd60468aca3af92d1854	perf/386-pit perf/real-mode-far-transfers fix/386-popad-esp-2 fix/compaq-failsafe-timer fix/rtc-weekday perf/vga-write-path
+s43m	master 30 Dec, afternoon	5fa5cec3f678d7c61af7e1c0ea8266533768483e	
+s43x	master + S43	8fddf628a832553ad92b2ec95f85dddde07915d3	
+s43o	master 30 Dec without #10577	af9f004b737ac2a3af8a49349ed241c1bd6d7897	
+h12m	master 30 Dec, evening	43c9f59efdb862b90016b87a5fbc811b697ddf94	
+h12x	master + H1 and H2	f274dedae4fbc7f4dacdbdea23981658a9af9ca9	
+up31	master 30 Dec, night	b9b55092ff415d0f1bc56d2b0b10711e8345069a	
+h5x	master + H5, H17, H18	ab15e876e530e6e15cde999c3bafb40384b86485	
+h3x	master + H3	6cd2ef78dbb89a92835a6b04fe8ce4f39d6066f1	
+h35	master + H3 + H5, H17, H18	e8673b585156ba0fac319bbe38add06bb61d1a37	

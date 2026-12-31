@@ -28,6 +28,7 @@ Cheap steps first. A change that fails one doesn't get to the next.
 | 4. Exactness | Is every result the same? | See "Correctness" |
 | 5. Guest timing | Does the guest see the same time? | Recompiler tests with timing, `doscpus` |
 | 6. Whole programs | Is it faster for a user? | `win98suite` on the Mac, `hosts` for the Linux host |
+| 7. After several changes | Did any program get slower? | [`regress`](tools/perf/regress/README.md): 2 to 5 builds, about 30 programs, on Mac, Linux and Windows |
 
 The bar for speed work: **clearly more than a few percent in a real program on at least one host, and no loss on the other.**
 Otherwise we write the numbers down and stop. A clear "no" is a good result.
