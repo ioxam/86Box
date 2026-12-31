@@ -914,6 +914,75 @@ check_wait_once(void)
     printf("one wait: %i cases\n", cases);
 }
 
+/* A row of PUSH or POP does not wait for ESP. PUSH, POP and RET behind an
+   instruction that changes ESP explicitly wait for it as for any address register:
+   1 clock on the 486, 2 on the 6x86. LEAVE does not, it takes EBP. */
+static void
+check_stack_waits(void)
+{
+    static const struct {
+        const char *model;
+        const char *text;
+        insn_t      ins[3];
+        int         clocks;
+    } rows[] = {
+        { "486",     "PUSH EAX ; PUSH EBX ; PUSH ECX",  { { 1, { 0x50 } }, { 1, { 0x53 } }, { 1, { 0x51 } } },       3  },
+        { "486",     "POP EAX ; POP EBX ; POP ECX",     { { 1, { 0x58 } }, { 1, { 0x5b } }, { 1, { 0x59 } } },       3  },
+        { "486",     "MOV ESP,EBP ; POP EBP",           { { 2, { 0x8b, 0xe5 } }, { 1, { 0x5d } }, { 0 } },           3  },
+        { "486",     "MOV ESP,EBP ; RET 4",             { { 2, { 0x8b, 0xe5 } }, { 3, { 0xc2, 4, 0 } }, { 0 } },     7  },
+        { "486",     "MOV ESP,EBP ; LEAVE",             { { 2, { 0x8b, 0xe5 } }, { 1, { 0xc9 } }, { 0 } },           6  },
+        { "486",     "LEAVE ; RET",                     { { 1, { 0xc9 } }, { 1, { 0xc3 } }, { 0 } },                 11 },
+        { "winchip", "PUSH EAX ; PUSH EBX ; PUSH ECX",  { { 1, { 0x50 } }, { 1, { 0x53 } }, { 1, { 0x51 } } },       3  },
+        { "winchip", "POP EAX ; POP EBX ; POP ECX",     { { 1, { 0x58 } }, { 1, { 0x5b } }, { 1, { 0x59 } } },       3  },
+        { "winchip", "LEAVE ; RET",                     { { 1, { 0xc9 } }, { 1, { 0xc3 } }, { 0 } },                 11 },
+        /* PUSH ES pairs with nothing */
+        { "686",     "PUSH EAX ; PUSH ES ; PUSH ES",    { { 1, { 0x50 } }, { 1, { 0x06 } }, { 1, { 0x06 } } },       3  },
+        { "686",     "MOV ESP,EBP ; PUSH ES",           { { 2, { 0x8b, 0xe5 } }, { 1, { 0x06 } }, { 0 } },           4  },
+        { "686",     "MOV ESP,EBP ; LEAVE",             { { 2, { 0x8b, 0xe5 } }, { 1, { 0xc9 } }, { 0 } },           4  },
+        /* The first two pair */
+        { "686",     "POP EBX ; MOV ESP,EBP ; PUSH ES", { { 1, { 0x5b } }, { 2, { 0x8b, 0xe5 } }, { 1, { 0x06 } } }, 4  },
+        { "686",     "POP EBX ; MOV EDI,EDX ; PUSH ES", { { 1, { 0x5b } }, { 2, { 0x89, 0xd7 } }, { 1, { 0x06 } } }, 2  }
+    };
+    static const insn_t mov_esp = { 2, { 0x8b, 0xe5 } };    /* MOV ESP,EBP */
+    static const insn_t mov_esi = { 2, { 0x8b, 0xf5 } };    /* MOV ESI,EBP */
+    static const insn_t pop     = { 1, { 0x5b } };          /* POP EBX */
+    static const insn_t leave   = { 1, { 0xc9 } };          /* LEAVE, 4 clocks */
+    static const insn_t les     = { 2, { 0xc4, 0x06 } };    /* LES EAX,[ESI], 4 clocks */
+    static const insn_t push_es = { 1, { 0x06 } };          /* PUSH ES */
+    static const insn_t mul_esp = { 3, { 0x6b, 0x26, 4 } }; /* IMUL ESP,[ESI],4, does not pair */
+    static const insn_t mul_ecx = { 3, { 0x6b, 0x0e, 4 } }; /* IMUL ECX,[ESI],4 */
+
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        for (int m = 0; m < NR_MODELS; m++) {
+            const insn_t *ins = rows[i].ins;
+            int           clocks;
+
+            if (strcmp(models[m].name, rows[i].model))
+                continue;
+
+            clocks = run_three(m, models[m].cpu_type, &ins[0], &ins[1], &ins[2], OP_32);
+            if (clocks != rows[i].clocks)
+                fail("FAIL %s: %s = %i cycles, expected %i\n", models[m].name, rows[i].text, clocks, rows[i].clocks);
+        }
+    }
+
+    for (int m = 0; m < NR_MODELS; m++) {
+        int cpu_type = models[m].cpu_type;
+
+        if (models[m].timing != &codegen_timing_686)
+            continue;
+
+        if (run_pair(m, cpu_type, &mov_esp, &pop, OP_32) <= run_pair(m, cpu_type, &mov_esi, &pop, OP_32))
+            fail("FAIL 686: MOV ESP,EBP ; POP EBX pairs\n");
+        if (run_pair(m, cpu_type, &leave, &push_es, OP_32) != run_pair(m, cpu_type, &les, &push_es, OP_32) + 2)
+            fail("FAIL 686: PUSH ES does not wait for LEAVE\n");
+        if (run_three(m, cpu_type, &mul_esp, &leave, &push_es, OP_32) != run_three(m, cpu_type, &mul_ecx, &leave, &push_es, OP_32))
+            fail("FAIL 686: LEAVE waits for ESP\n");
+    }
+
+    printf("waits for the stack: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])) + 3);
+}
+
 int
 main(void)
 {
@@ -929,6 +998,7 @@ main(void)
     check_addr16();
     check_sib();
     check_wait_once();
+    check_stack_waits();
 
     if (failures) {
         printf("%i failure(s)\n", failures);

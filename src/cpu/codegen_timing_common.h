@@ -286,6 +286,32 @@ get_addr_regmask(uint64_t data, uint32_t fetchdat, int op_32)
     return addr_regmask;
 }
 
+/*The registers of an address that were just written. Instructions that use ESP
+  implicitly (eg PUSH, POP, CALL etc) do not cause AGIs with each other, but do
+  with instructions that change it explicitly*/
+static inline uint32_t
+get_agi_mask(uint32_t written, uint32_t addr_regmask)
+{
+    if ((addr_regmask & REGMASK_IMPL_ESP) && !(written & REGMASK_IMPL_ESP))
+        addr_regmask |= (1 << REG_ESP);
+
+    return written & addr_regmask & ~REGMASK_IMPL_ESP;
+}
+
+/*The tables with the use of ESP put right. RET with an immediate waits for ESP
+  like RET. ENTER and LEAVE do not wait for it, but change it explicitly*/
+static inline uint64_t
+get_stack_deps(uint8_t prefix, uint8_t opcode, uint64_t deps)
+{
+    if (prefix == 0x0f || (prefix & 0xf8) == 0xd8)
+        return deps;
+    if (opcode == 0xc2)
+        return deps | IMPL_ESP;
+    if (opcode == 0xc8 || opcode == 0xc9)
+        return (deps & ~IMPL_ESP) | DSTDEP_ESP;
+    return deps;
+}
+
 /* The group table for a 0F opcode that is a group rather than an instruction,
    with the ModR/M[5:3] index it is read at written to *index. NULL for every
    other 0F opcode, which is indexed by the escaped opcode itself.

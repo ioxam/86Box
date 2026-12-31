@@ -343,6 +343,7 @@ codegen_timing_486_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
     const uint64_t *deps;
     int             mod3 = ((fetchdat & 0xc0) == 0xc0);
     int             bit8 = !(opcode & 1);
+    uint64_t        insn_deps;
 
     switch (last_prefix) {
         case 0x0f:
@@ -440,12 +441,14 @@ codegen_timing_486_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             }
     }
 
+    insn_deps = get_stack_deps(last_prefix, opcode, deps[opcode]);
+
     timing_count += COUNT(timings[opcode], op_32);
-    if (regmask_modified & get_addr_regmask(deps[opcode], fetchdat, op_32))
+    if (get_agi_mask(regmask_modified, get_addr_regmask(insn_deps, fetchdat, op_32)))
         timing_count++; /*AGI stall*/
     codegen_block_cycles += timing_count;
 
-    regmask_modified = get_dstdep_mask(deps[opcode], fetchdat, bit8);
+    regmask_modified = get_dstdep_mask(insn_deps, fetchdat, bit8);
 }
 
 void

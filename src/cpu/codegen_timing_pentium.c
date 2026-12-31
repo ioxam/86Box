@@ -1031,28 +1031,7 @@ codegen_timing_pentium_prefix(uint8_t prefix, uint32_t fetchdat)
 static int
 check_agi(uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int op_32)
 {
-    uint32_t addr_regmask = get_addr_regmask(deps[opcode], fetchdat, op_32);
-
-    /*Instructions that use ESP implicitly (eg PUSH, POP, CALL etc) do not
-      cause AGIs with each other, but do with instructions that use it explicitly*/
-    if ((addr_regmask & REGMASK_IMPL_ESP) && (regmask_modified & (1 << REG_ESP)) && !(regmask_modified & REGMASK_IMPL_ESP))
-        addr_regmask |= (1 << REG_ESP);
-
-    return (regmask_modified & addr_regmask) & ~REGMASK_IMPL_ESP;
-}
-
-/*RET with an immediate counts as an explicit change of ESP, but waits for ESP
-  like RET. ENTER and LEAVE do not wait for it*/
-static uint64_t
-get_addr_deps(uint8_t prefix, uint8_t opcode, uint64_t deps)
-{
-    if (prefix == 0x0f || (prefix & 0xf8) == 0xd8)
-        return deps;
-    if (opcode == 0xc2)
-        return deps | IMPL_ESP;
-    if (opcode == 0xc8 || opcode == 0xc9)
-        return deps & ~IMPL_ESP;
-    return deps;
+    return get_agi_mask(regmask_modified, get_addr_regmask(deps[opcode], fetchdat, op_32));
 }
 
 /*The registers the next instruction waits for, behind one that does not pair.
@@ -1405,7 +1384,7 @@ nopair:
         }
     }
     /*Instruction can not pair and must run now*/
-    addr_deps = get_addr_deps(last_prefix, byte, deps[opcode]);
+    addr_deps = get_stack_deps(last_prefix, byte, deps[opcode]);
     if (check_agi(&addr_deps, 0, fetchdat, op_32))
         agi_stall = 1;
     codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall);

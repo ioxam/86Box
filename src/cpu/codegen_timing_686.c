@@ -59,7 +59,7 @@ static uint32_t  prev_opcode;
 static uint32_t *prev_timings;
 static uint32_t  prev_op_32;
 static uint32_t  prev_regmask;
-static uint64_t *prev_deps;
+static uint64_t  prev_deps;
 static uint32_t  prev_fetchdat;
 
 static uint32_t last_regmask_modified;
@@ -846,19 +846,16 @@ codegen_timing_686_prefix(uint8_t prefix, uint32_t fetchdat)
 }
 
 static int
-check_agi(uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int op_32)
+check_agi(uint64_t deps, uint32_t fetchdat, int op_32)
 {
-    uint32_t addr_regmask = get_addr_regmask(deps[opcode], fetchdat, op_32);
+    uint32_t addr_regmask = get_addr_regmask(deps, fetchdat, op_32);
 
-    if (addr_regmask & IMPL_ESP)
-        addr_regmask |= (1 << REG_ESP);
-
-    if (regmask_modified & addr_regmask) {
+    if (get_agi_mask(regmask_modified, addr_regmask)) {
         regmask_modified = 0;
         return 2;
     }
 
-    if (last_regmask_modified & addr_regmask)
+    if (get_agi_mask(last_regmask_modified, addr_regmask))
         return 1;
 
     return 0;
@@ -871,6 +868,7 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
     uint64_t *deps;
     int       mod3 = ((fetchdat & 0xc0) == 0xc0);
     int       bit8 = !(opcode & 1);
+    uint64_t  insn_deps;
 
     switch (last_prefix) {
         case 0x0f:
@@ -978,6 +976,8 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             }
     }
 
+    insn_deps = get_stack_deps(last_prefix, opcode, deps[opcode]);
+
     /*One prefix per instruction is free*/
     decode_delay--;
     if (decode_delay < 0)
@@ -987,10 +987,10 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
         uint32_t regmask   = get_srcdep_mask(deps[opcode], fetchdat, bit8, op_32);
         int      agi_stall = 0;
 
-        if (regmask & IMPL_ESP)
-            regmask |= SRCDEP_ESP | DSTDEP_ESP;
+        if (insn_deps & IMPL_ESP)
+            regmask |= (1 << REG_ESP);
 
-        agi_stall = check_agi(prev_deps, prev_opcode, prev_fetchdat, prev_op_32);
+        agi_stall = check_agi(prev_deps, prev_fetchdat, prev_op_32);
 
         /*Second instruction in the pair*/
         if ((timings[opcode] & PAIR_MASK) == PAIR_NP) {
@@ -1026,13 +1026,17 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             if (!t_pair)
                 fatal("Pairable 0 cycles! %02x %02x\n", opcode, prev_opcode);
 
-            agi_stall = check_agi(deps, opcode, fetchdat, op_32);
+            agi_stall = check_agi(insn_deps, fetchdat, op_32);
 
             codegen_block_cycles += t_pair + agi_stall;
             decode_delay = (-t_pair) + 1 + agi_stall;
 
             last_regmask_modified = regmask_modified;
-            regmask_modified      = get_dstdep_mask(deps[opcode], fetchdat, bit8) | prev_regmask;
+            regmask_modified      = get_dstdep_mask(insn_deps, fetchdat, bit8);
+            /*Behind POP EBX ; MOV ESP,EBP the explicit change of ESP counts*/
+            if (regmask_modified & (1 << REG_ESP))
+                prev_regmask &= ~REGMASK_IMPL_ESP;
+            regmask_modified |= prev_regmask;
             prev_full             = 0;
             return;
         }
@@ -1044,22 +1048,20 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             /*Instruction not pairable*/
             int agi_stall = 0;
 
-            agi_stall = check_agi(deps, opcode, fetchdat, op_32);
+            agi_stall = check_agi(insn_deps, fetchdat, op_32);
 
             codegen_block_cycles += COUNT(timings[opcode], op_32) + decode_delay + agi_stall;
             decode_delay          = (-COUNT(timings[opcode], op_32)) + 1 + agi_stall;
             last_regmask_modified = regmask_modified;
-            regmask_modified      = get_dstdep_mask(deps[opcode], fetchdat, bit8);
+            regmask_modified      = get_dstdep_mask(insn_deps, fetchdat, bit8);
         } else {
             /*Instruction might pair with next*/
             prev_full    = 1;
             prev_opcode  = opcode;
             prev_timings = timings;
             prev_op_32   = op_32;
-            prev_regmask = get_dstdep_mask(deps[opcode], fetchdat, bit8);
-            if (prev_regmask & IMPL_ESP)
-                prev_regmask |= SRCDEP_ESP | DSTDEP_ESP;
-            prev_deps     = deps;
+            prev_regmask = get_dstdep_mask(insn_deps, fetchdat, bit8);
+            prev_deps     = insn_deps;
             prev_fetchdat = fetchdat;
             return;
         }

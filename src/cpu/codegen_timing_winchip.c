@@ -446,6 +446,10 @@ codegen_timing_winchip_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     codegen_block_cycles += timing_count;
 
     regmask_modified = get_dstdep_mask(deps[opcode], fetchdat, bit8);
+    /*Instructions that use ESP implicitly (eg PUSH, POP) do not wait for each
+      other. ENTER and LEAVE change it explicitly*/
+    if (opcode != 0xc8 && opcode != 0xc9)
+        regmask_modified &= ~REGMASK_IMPL_ESP;
 }
 
 void
