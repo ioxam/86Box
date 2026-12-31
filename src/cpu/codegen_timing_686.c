@@ -997,7 +997,7 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             /*Instruction can not pair with previous*/
             /*Run previous now*/
             codegen_block_cycles += COUNT(prev_timings[prev_opcode], prev_op_32) + decode_delay + agi_stall;
-            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1 + agi_stall;
+            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1;
             prev_full             = 0;
             last_regmask_modified = regmask_modified;
             regmask_modified      = prev_regmask;
@@ -1006,7 +1006,7 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             /*Instruction can not pair with previous*/
             /*Run previous now*/
             codegen_block_cycles += COUNT(prev_timings[prev_opcode], prev_op_32) + decode_delay + agi_stall;
-            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1 + agi_stall;
+            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1;
             prev_full             = 0;
             last_regmask_modified = regmask_modified;
             regmask_modified      = prev_regmask;
@@ -1014,7 +1014,7 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             /*Instruction can not pair with previous*/
             /*Run previous now*/
             codegen_block_cycles += COUNT(prev_timings[prev_opcode], prev_op_32) + decode_delay + agi_stall;
-            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1 + agi_stall;
+            decode_delay          = (-COUNT(prev_timings[prev_opcode], prev_op_32)) + 1;
             prev_full             = 0;
             last_regmask_modified = regmask_modified;
             regmask_modified      = prev_regmask;
@@ -1022,14 +1022,18 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             int t1     = COUNT(prev_timings[prev_opcode], prev_op_32);
             int t2     = COUNT(timings[opcode], op_32);
             int t_pair = (t1 > t2) ? t1 : t2;
+            int agi_second;
 
             if (!t_pair)
                 fatal("Pairable 0 cycles! %02x %02x\n", opcode, prev_opcode);
 
-            agi_stall = check_agi(insn_deps, fetchdat, op_32);
+            /*The pair waits as long as the one that waits longer*/
+            agi_second = check_agi(insn_deps, fetchdat, op_32);
+            if (agi_second > agi_stall)
+                agi_stall = agi_second;
 
             codegen_block_cycles += t_pair + agi_stall;
-            decode_delay = (-t_pair) + 1 + agi_stall;
+            decode_delay = (-t_pair) + 1;
 
             last_regmask_modified = regmask_modified;
             regmask_modified      = get_dstdep_mask(insn_deps, fetchdat, bit8);
@@ -1051,7 +1055,7 @@ codegen_timing_686_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             agi_stall = check_agi(insn_deps, fetchdat, op_32);
 
             codegen_block_cycles += COUNT(timings[opcode], op_32) + decode_delay + agi_stall;
-            decode_delay          = (-COUNT(timings[opcode], op_32)) + 1 + agi_stall;
+            decode_delay          = (-COUNT(timings[opcode], op_32)) + 1;
             last_regmask_modified = regmask_modified;
             regmask_modified      = get_dstdep_mask(insn_deps, fetchdat, bit8);
         } else {
@@ -1073,7 +1077,8 @@ codegen_timing_686_block_end(void)
 {
     if (prev_full) {
         /*Run previous now*/
-        codegen_block_cycles += COUNT(prev_timings[prev_opcode], prev_op_32) + decode_delay;
+        codegen_block_cycles += COUNT(prev_timings[prev_opcode], prev_op_32) + decode_delay
+            + check_agi(prev_deps, prev_fetchdat, prev_op_32);
         prev_full = 0;
     }
 }

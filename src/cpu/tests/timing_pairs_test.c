@@ -178,9 +178,10 @@ feed(const codegen_timing_t *timing, uint32_t addr, const insn_t *ins, int op_32
     return addr + ins->len;
 }
 
-/* The cycles one model charges for three instructions as one block. */
+/* The cycles one model charges for four instructions as one block. */
 static int
-run_three(int m, int cpu_type, const insn_t *first, const insn_t *second, const insn_t *third, int op_32)
+run_four(int m, int cpu_type, const insn_t *first, const insn_t *second, const insn_t *third, const insn_t *fourth,
+         int op_32)
 {
     const codegen_timing_t *timing = models[m].timing;
     uint32_t                addr   = BLOCK_BASE;
@@ -189,6 +190,7 @@ run_three(int m, int cpu_type, const insn_t *first, const insn_t *second, const 
     memcpy(&image[BLOCK_BASE], first->bytes, first->len);
     memcpy(&image[BLOCK_BASE + first->len], second->bytes, second->len);
     memcpy(&image[BLOCK_BASE + first->len + second->len], third->bytes, third->len);
+    memcpy(&image[BLOCK_BASE + first->len + second->len + third->len], fourth->bytes, fourth->len);
 
     harness_cpu.cpu_type = cpu_type;
     k5_model_1_2 = 0;
@@ -201,10 +203,21 @@ run_three(int m, int cpu_type, const insn_t *first, const insn_t *second, const 
     addr = feed(timing, addr, first, op_32);
     addr = feed(timing, addr, second, op_32);
     if (third->len)
-        (void) feed(timing, addr, third, op_32);
+        addr = feed(timing, addr, third, op_32);
+    if (fourth->len)
+        (void) feed(timing, addr, fourth, op_32);
     timing->block_end();
 
     return codegen_block_cycles;
+}
+
+/* The same for three. */
+static int
+run_three(int m, int cpu_type, const insn_t *first, const insn_t *second, const insn_t *third, int op_32)
+{
+    static const insn_t none = { 0 };
+
+    return run_four(m, cpu_type, first, second, third, &none, op_32);
 }
 
 /* The same for two. */
@@ -983,6 +996,66 @@ check_stack_waits(void)
     printf("waits for the stack: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])) + 3);
 }
 
+/* The 6x86 waits two clocks, the figure of Cyrix's application note 106, or one
+   if another clock lies between. ADD, MOV and the load are one clock and pair
+   unless one needs the result of the other, PUSH ES is one clock and does not
+   pair, MUL is ten. */
+static void
+check_686_waits(void)
+{
+    static const struct {
+        const char *text;
+        insn_t      ins[4];
+        int         clocks;
+    } rows[] = {
+        { "ADD EBX,ECX ; MOV EAX,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x8b, 0x03 } }, { 0 } },                 4  },
+        { "ADD EBX,ECX ; MOV EAX,[EBX] ; MOV EDI,EDX",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x8b, 0x03 } }, { 2, { 0x89, 0xd7 } } }, 4  },
+        { "ADD EBX,ECX ; ADD EDX,EBX ; MOV EAX,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x03, 0xd3 } }, { 2, { 0x8b, 0x03 } } }, 4  },
+        { "ADD EBX,ECX ; MOV EAX,[EBX] ; PUSH ES",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x8b, 0x03 } }, { 1, { 0x06 } } },       5  },
+        { "ADD EBX,ECX ; MOV EAX,[EBX] ; ADD EDX,EAX",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x8b, 0x03 } }, { 2, { 0x03, 0xd0 } } }, 5  },
+        { "ADD EBX,ECX ; MUL [EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0xf7, 0x23 } }, { 0 } },                 13 },
+        { "ADD EBX,ECX ; PUSH ES ; MOV EAX,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 1, { 0x06 } }, { 2, { 0x8b, 0x03 } } },       4  },
+        /* Both of the pair wait one clock, the same one */
+        { "ADD EBX,ECX ; PUSH ES ; MOV EAX,[EBX] ; MOV ESI,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 1, { 0x06 } }, { 2, { 0x8b, 0x03 } }, { 2, { 0x8b, 0x33 } } }, 4 },
+        /* One that writes the address is the first of a pair, or right before one */
+        { "ADD EBX,ECX ; MOV EDI,EDX ; MOV EAX,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x89, 0xd7 } }, { 2, { 0x8b, 0x03 } } },                  4 },
+        { "ADD EBX,ECX ; ADD EDX,EBX ; MOV EDI,ESI ; MOV EAX,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x03, 0xd3 } }, { 2, { 0x89, 0xf7 } }, { 2, { 0x8b, 0x03 } } }, 4 },
+        /* The second load is late enough, as the first has waited */
+        { "ADD EBX,ECX ; MOV EAX,[EBX] ; ADD EDX,EAX ; MOV ESI,[EBX]",
+          { { 2, { 0x03, 0xd9 } }, { 2, { 0x8b, 0x03 } }, { 2, { 0x03, 0xd0 } }, { 2, { 0x8b, 0x33 } } }, 5 },
+        { "POP EBX ; MOV ESP,EBP ; MOV EAX,[EBX]",
+          { { 1, { 0x5b } }, { 2, { 0x8b, 0xe5 } }, { 2, { 0x8b, 0x03 } } },                        4 },
+        /* The end of a function: the first two pair, POP EBP waits */
+        { "POP EBX ; MOV ESP,EBP ; POP EBP ; RET",
+          { { 1, { 0x5b } }, { 2, { 0x8b, 0xe5 } }, { 1, { 0x5d } }, { 1, { 0xc3 } } }, 6 }
+    };
+
+    for (int m = 0; m < NR_MODELS; m++) {
+        if (models[m].timing != &codegen_timing_686)
+            continue;
+
+        for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+            const insn_t *ins    = rows[i].ins;
+            int           clocks = run_four(m, models[m].cpu_type, &ins[0], &ins[1], &ins[2], &ins[3], OP_32);
+
+            if (clocks != rows[i].clocks)
+                fail("FAIL 686: %s = %i cycles, expected %i\n", rows[i].text, clocks, rows[i].clocks);
+        }
+    }
+
+    printf("6x86, waits: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
+}
+
 int
 main(void)
 {
@@ -999,6 +1072,7 @@ main(void)
     check_sib();
     check_wait_once();
     check_stack_waits();
+    check_686_waits();
 
     if (failures) {
         printf("%i failure(s)\n", failures);
