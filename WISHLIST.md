@@ -32,7 +32,7 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 
 | | What gets worse | State |
 |---|---|---|
-| H21 | a 6x86 guest gets slower: Heretic takes 12.5% more time, 7-Zip on a 6x86MX loses 7%. It follows Cyrix's manual, but no real 6x86 was at hand to compare | to be decided |
+| H21 | a 6x86 guest gets slower: Heretic takes 12.5% more time, 7-Zip on a 6x86MX loses 7%. It follows Cyrix's manual, but no real 6x86 was at hand to compare. In the last version Doom and Quake in a 6x86 guest lose 1 to 2% | held back (`fix/stack-waits`, with the part of H22 about PUSH and POP in a row), as it rests on manuals only: **first measure the waits for ESP and for an address on a real 486.** The processor comes later. The 6x86 stays by the manual |
 | H22, one of its five parts (end of a block) | five x87 loads that were exact are 38 clocks too dear, and all in all it does not come nearer to the chip | to be mended or left out |
 | H31 | a soft reset asked for in system management mode behind a fault or an interrupt now waits, the real chip takes it at once | to be mended |
 
