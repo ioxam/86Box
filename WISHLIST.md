@@ -41,9 +41,9 @@ What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Bo
 | 3 | H7: the change between x87 and MMX | `fix/emms-clocks` | 2, and recordings of more and longer MMX loops on the real Pentium MMX |
 | 4 | H4: integer work beside FDIV | `fix/x87-beside-integer` | 3, and one more review. Builds on 2 |
 | 5 | H33: the other MMX instructions | `fix/mmx-clocks` | 4, and the same recordings as 3. Builds on 3 |
-| open | H21 and the part of H22 about PUSH and POP in a row: waits for ESP and for an address | `fix/stack-waits` | recordings of a real 486DX2, then a DX4 |
+| open | H21 and the part of H22 about PUSH and POP in a row: waits for ESP and for an address | `fix/stack-waits` | recordings of a real 486 (ThinkPad 701CS) |
 
-**Recordings, in this order:** larger programs and MMX loops on the Pentium MMX, and beside them demos of Doom and Quake; then the Pentium 200, which goes into the same PC; the 486DX2 and the DX4 have a PC of their own and do not wait for these. State on the evening of 1 January: none of them has run yet. The tests are partly written; the work on the Pentium MMX programs, the games and the 486 goes on since that evening, the Pentium 200 follows.
+**Recordings, in this order:** larger programs and MMX loops on the Pentium MMX, and beside them demos of Doom and Quake; then the Pentium 200, which goes into the same PC; the 486 has a PC of its own, a ThinkPad 701CS, and does not wait for these. State on the evening of 1 January: none of them has run yet. The tests are partly written; the work on the Pentium MMX programs, the games and the 486 goes on since that evening, the Pentium 200 follows.
 
 **Written on 31 December: H7, H8, H11 to H14, H20 to H24, H26, H27, H29, H30, H31** (nine of them are merged now). Each fault was reproduced first, and each fix has had an independent review. Joined in one build they pass 86Box's complete tests on ARM64, Ubuntu and Windows. Against the recordings of the real chip (63,266 cases, recompiler with Softfloat FPU) 55,137 cases are right, 54,962 before, and none that was right got lost. Windows 98 and DOS programs start and end as before on all processor types tried. Speed: no loss was proven on the three PCs, but 8 of 14 values on Windows vary too much to rule out a small one. Two need care:
 
