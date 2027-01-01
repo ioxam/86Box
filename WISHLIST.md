@@ -28,13 +28,27 @@ S44 and S45 come from a report on Discord: HTML pages, Explorer and Windows Help
 
 What a real Pentium MMX 233 (one chip, ASUS P/I-P55T2P4) does, held against 86Box at the end of December 2026. Ordinary integer code gives the same results, apart from flags that Intel leaves undefined. No program is known that breaks, but none was tried: "Who feels it" is a guess. H1 and H2 (waits for an address) are merged; the chip has since shown in every form of address that H1 is right. H3, H5, H17 and H18 were merged on 31 December. Of the others, 16 are written and in testing. **All planned tests have now run on this chip,** the last ones on 31 December: the state after a soft reset, and system management mode. H30 and H31 come from there. The last round, with the caches switched off, gave H32.
 
-**Written on 31 December: H7, H8, H11 to H14, H20 to H24, H26, H27, H29, H30, H31.** On 1 January the first went upstream, the others follow one at a time: [#10813](https://github.com/86Box/86Box/pull/10813), [#10814](https://github.com/86Box/86Box/pull/10814), [#10815](https://github.com/86Box/86Box/pull/10815), [#10816](https://github.com/86Box/86Box/pull/10816) and [#10817](https://github.com/86Box/86Box/pull/10817), and two found beside them, [#10811](https://github.com/86Box/86Box/pull/10811) and [#10812](https://github.com/86Box/86Box/pull/10812). [#10818](https://github.com/86Box/86Box/pull/10818) mends what #10780 left apart between compiled and interpreted x87 rounding. Each fault was reproduced first, and each fix has had an independent review. Joined in one build they pass 86Box's complete tests on ARM64, Ubuntu and Windows. Against the recordings of the real chip (63,266 cases, recompiler with Softfloat FPU) 55,137 cases are right, 54,962 before, and none that was right got lost. Windows 98 and DOS programs start and end as before on all processor types tried. Speed: no loss was proven on the three PCs, but 8 of 14 values on Windows vary too much to rule out a small one. Three need care:
+**Sent on 1 January, waiting for a review:** H14 [#10813](https://github.com/86Box/86Box/pull/10813), H11 to H13 and H26 [#10814](https://github.com/86Box/86Box/pull/10814), H20 [#10815](https://github.com/86Box/86Box/pull/10815), H31 [#10816](https://github.com/86Box/86Box/pull/10816), H27 and H30 [#10817](https://github.com/86Box/86Box/pull/10817). Three more were found beside this list: POP SS on a 16-bit stack [#10811](https://github.com/86Box/86Box/pull/10811), fog and depth of the Voodoo [#10812](https://github.com/86Box/86Box/pull/10812), x87 rounding in compiled code [#10818](https://github.com/86Box/86Box/pull/10818).
+
+**Written, but held back: what waits for what.** They all change the timing code, so they go one at a time, each on the newest 86Box and with new tests.
+
+| Order | Fix | Branch | Waits for |
+|---|---|---|---|
+| 1 | H29: divide times by precision | `fix/divide-precision` | the pull requests above |
+| 2 | H8, H23, H24 and the Pentium's part of H22: page faults, task switches, locks, FBLD, FRNDINT | `fix/pentium-clocks` | 1 |
+| 3 | H7: the change between x87 and MMX | `fix/emms-clocks` | 2, and recordings of more and longer MMX loops on the real Pentium MMX |
+| 4 | H4: integer work beside FDIV | `fix/x87-beside-integer` | 3, and one more review. Builds on 2 |
+| 5 | H33: the other MMX instructions | `fix/mmx-clocks` | 4, and the same recordings as 3. Builds on 3 |
+| open | H21 and the part of H22 about PUSH and POP in a row: waits for ESP and for an address | `fix/stack-waits` | recordings of a real 486DX2, then a DX4 |
+
+**Recordings, in this order:** larger programs and MMX loops on the Pentium MMX, and beside them demos of Doom and Quake; then the Pentium 200, which goes into the same PC; the 486DX2 and the DX4 have a PC of their own and do not wait for these.
+
+**Written on 31 December: H7, H8, H11 to H14, H20 to H24, H26, H27, H29, H30, H31.** Each fault was reproduced first, and each fix has had an independent review. Joined in one build they pass 86Box's complete tests on ARM64, Ubuntu and Windows. Against the recordings of the real chip (63,266 cases, recompiler with Softfloat FPU) 55,137 cases are right, 54,962 before, and none that was right got lost. Windows 98 and DOS programs start and end as before on all processor types tried. Speed: no loss was proven on the three PCs, but 8 of 14 values on Windows vary too much to rule out a small one. Two need care:
 
 | | What gets worse | State |
 |---|---|---|
 | H21 | a 6x86 guest gets slower: Heretic takes 12.5% more time, 7-Zip on a 6x86MX loses 7%. It follows Cyrix's manual, but no real 6x86 was at hand to compare. In the last version Doom and Quake in a 6x86 guest lose 1 to 2% | held back (`fix/stack-waits`, with the part of H22 about PUSH and POP in a row), as it rests on manuals only: **first measure the waits for ESP and for an address on a real 486.** The processor comes later. The 6x86 stays by the manual |
 | H22, one of its five parts (end of a block) | five x87 loads that were exact are 38 clocks too dear, and all in all it does not come nearer to the chip | to be mended or left out |
-| H31 | a soft reset asked for in system management mode behind a fault or an interrupt now waits, the real chip takes it at once | to be mended |
 
 **Clocks.** These bring the pace of the emulated PC closer to the real one: some programs run faster, some slower. They do not make 86Box itself faster.
 
