@@ -27,6 +27,8 @@ opRDTSC(UNUSED(uint32_t fetchdat))
 #endif
     EAX = tsc & 0xffffffff;
     EDX = tsc >> 32;
+    if (cm_log)
+        cm_rdtsc();
     CLOCK_CYCLES(1);
     return 0;
 }

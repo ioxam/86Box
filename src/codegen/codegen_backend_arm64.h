@@ -68,6 +68,7 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
    after its last exit and before the lazy stubs (codegen_mem_cold_emit). */
 void codegen_mem_cold_reset(void);
 void codegen_mem_cold_emit(codeblock_t *block);
+void codegen_cm_code_lines(codeblock_t *block);
 /* A memory routine's entry past its table lookup, or (no_entry) where a
    store routine takes an aligned address with no entry
    (codegen_backend_arm64.c). */

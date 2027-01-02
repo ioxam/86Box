@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <86box/86box.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
@@ -395,6 +396,8 @@ ropPUSHA_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(ui
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
     if (!stack32) {
+        if (cm_on)
+            uop_STORE_PTR_IMM(ir, &cpu_state.cm_owed, -codegen_exit_cycles(EXIT_FAULT_HELD));
         uop_CALL_FUNC_RESULT(ir, IREG_temp0, dynarec_pusha_16);
         uop_CMP_IMM_JZ(ir, IREG_temp0, 1, codegen_exit_rout);
         return op_pc;
@@ -423,6 +426,8 @@ ropPUSHA_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(ui
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
     if (!stack32) {
+        if (cm_on)
+            uop_STORE_PTR_IMM(ir, &cpu_state.cm_owed, -codegen_exit_cycles(EXIT_FAULT_HELD));
         uop_CALL_FUNC_RESULT(ir, IREG_temp0, dynarec_pusha_32);
         uop_CMP_IMM_JZ(ir, IREG_temp0, 1, codegen_exit_rout);
         return op_pc;
@@ -445,6 +450,8 @@ uint32_t
 ropPOPA_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    if (cm_on)
+        uop_STORE_PTR_IMM(ir, &cpu_state.cm_owed, -codegen_exit_cycles(EXIT_FAULT_HELD));
     uop_CALL_FUNC_RESULT(ir, IREG_temp0, dynarec_popa_16);
     uop_CMP_IMM_JZ(ir, IREG_temp0, 1, codegen_exit_rout);
     return op_pc;
@@ -453,6 +460,8 @@ uint32_t
 ropPOPA_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    if (cm_on)
+        uop_STORE_PTR_IMM(ir, &cpu_state.cm_owed, -codegen_exit_cycles(EXIT_FAULT_HELD));
     uop_CALL_FUNC_RESULT(ir, IREG_temp0, dynarec_popa_32);
     uop_CMP_IMM_JZ(ir, IREG_temp0, 1, codegen_exit_rout);
     return op_pc;

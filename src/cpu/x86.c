@@ -25,6 +25,7 @@
 #include <86box/automation.h>
 #include <86box/86box.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include "x86.h"
 #include "x86seg_common.h"
 #include "x86seg.h"
@@ -660,6 +661,7 @@ reset_common(int hard, int src)
         cpu_ven_reset();
         /* RESET empties the caches too. */
         cpu_car_invalidate();
+        cm_setup();
     }
     /* The local APIC goes through INIT at the INIT pin, and after RESET's
        vendor reset as well, which sets its registers but not what it holds

@@ -2,6 +2,7 @@
 #include <string.h>
 #include <86box/86box.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include <86box/mem.h>
 #include <86box/gdbstub.h>
 #include <86box/plat_unused.h>
@@ -508,6 +509,8 @@ rep_string(ir_data_t *ir, int is_stos, int shift, uint32_t op_32, uint32_t op_pc
       give, so its REP op runs in the interpreter*/
     if (is_k5)
         return 0;
+    if (cm_on) /*the op counts its accesses*/
+        return 0;
 
     if (!is_stos) {
         seg_offset = (uint32_t) ((uintptr_t) op_ea_seg - (uintptr_t) &cpu_state);
@@ -786,7 +789,7 @@ rep_cmps(ir_data_t *ir, int equal, uint8_t opcode, uint32_t op_32, uint32_t op_p
 
     /*The AMD-K5 pays the loop's entry only once, which its op keeps track of
       over the passes (x86_ops_rep_dyn.h): it stays with the interpreter*/
-    if (is_k5 || (seg_offset > 0xfff))
+    if (is_k5 || cm_on || (seg_offset > 0xfff))
         return 0;
     if (!codegen_accumulate_again_room())
         return 0;

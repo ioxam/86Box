@@ -28,6 +28,7 @@
 #include <86box/86box.h>
 #include <86box/version.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include "x86_ops.h"
 #include "x86.h"
 #include "x86seg_common.h"
@@ -1520,7 +1521,8 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (readl_used[is_compare] < cachesize)
         readl_used[is_compare]++;
 
-    cycles -= 9;
+    if (!cm_on)
+        cycles -= 9;
 }
 
 void
@@ -1668,7 +1670,8 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (writel_used < cachesize)
         writel_used++;
 
-    cycles -= 9;
+    if (!cm_on)
+        cycles -= 9;
 }
 
 /* The first code fetch after RESET on the Intel486 and the Am486DX/DX2:

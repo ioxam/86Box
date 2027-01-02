@@ -351,6 +351,13 @@ typedef struct {
 #    if defined __amd64__ || defined _M_X64
     uint64_t round_rc_mask; /*the bits a value keeps at first (codegen_round_rc_s())*/
 #    endif
+
+    /* The price of cache misses (cache_miss.h): the bytes of the lines, less
+       where RAM starts / 32, for the loads and for the stores of compiled
+       code, and the clocks that this block has not yet taken off */
+    uintptr_t cm_rd;
+    uintptr_t cm_wr;
+    int32_t   cm_owed;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm

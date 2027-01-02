@@ -26,6 +26,17 @@ void *codegen_build_late_routine(codeblock_t *block, void *routine, int kind, in
 /*The one for uop, whose routine is given; NULL when it makes no test*/
 void *codegen_mem_late_rout(void *routine, const uop_t *uop);
 int   codegen_is_late_routine(const void *p);
+/*The same routines, each behind a call that counts the access done
+  (cache_miss.h): the twelve above, then the word and the dword load of
+  UOP_MEM_LOAD_REG_EA*/
+#define CM_ROUTINES (LATE_ROUTINES + 2)
+void  codegen_cm_routines_init(codeblock_t *block, void *const routines[CM_ROUTINES]);
+void *codegen_build_cm_routine(codeblock_t *block, void *routine, int size, int is_float, int store);
+void *codegen_cm_rout(void *routine);
+void *codegen_cm_late_rout(void *routine, const uop_t *uop);
+extern void *codegen_cm_miss_rout[2];
+int   codegen_cm_is_store(const void *p);
+int   codegen_cm_is_short(const void *p); /*changes no more than cycles*/
 #endif
 
 void codegen_ir_compile(ir_data_t *ir, codeblock_t *block);

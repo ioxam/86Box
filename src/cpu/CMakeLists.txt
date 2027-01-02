@@ -34,6 +34,7 @@ add_library(cpu OBJECT
     pc98_wait.c
     386_common.c
     386_dynarec.c
+    cache_miss.c
     cache_as_ram.c
     x86_ops_mmx.c
     x86seg_common.c

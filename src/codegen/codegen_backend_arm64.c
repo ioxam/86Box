@@ -6,6 +6,7 @@
 #    include <stdint.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
+#    include "cache_miss.h"
 #    include <86box/mem.h>
 #    include <86box/plat.h>
 
@@ -788,6 +789,65 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     return entry;
 }
 
+/*The price of cache misses (cache_miss.h), built only if it is set.
+  In, out - as routine, which makes the access; after it cm_after() counts it
+  if it did not fault. cpu_state.cm_owed is set.*/
+void *
+codegen_build_cm_routine(codeblock_t *block, void *routine, int size, int is_float, int store)
+{
+    uint32_t *fault;
+    void     *entry;
+
+    codegen_alloc(block, 160);
+    entry = &block_write_data[block_pos];
+    host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
+    codegen_direct_read_32(block, REG_W2, &cpu_state._cycles);
+    host_arm64_STP_PREIDX_X(block, REG_X0, REG_X2, REG_XSP, -16);
+    host_arm64_call(block, routine);
+    fault = host_arm64_CBNZ_(block, REG_X1);
+    if (!store) {
+        if (is_float || (size == 8))
+            host_arm64_FMOV_Q_D(block, REG_X1, REG_V_TEMP);
+        host_arm64_STP_PREIDX_X(block, REG_X0, REG_X1, REG_XSP, -16);
+    }
+    host_arm64_LDP_IMM_X(block, REG_X0, REG_X3, REG_XSP, store ? 0 : 16);
+    host_arm64_mov_imm(block, REG_W1, size);
+    host_arm64_mov_imm(block, REG_W2, store);
+    host_arm64_call(block, (void *) cm_after);
+    if (!store) {
+        host_arm64_LDP_POSTIDX_X(block, REG_X0, REG_X1, REG_XSP, 16);
+        if (is_float || (size == 8))
+            host_arm64_FMOV_D_Q(block, REG_V_TEMP, REG_X1);
+    }
+    host_arm64_MOVZ_IMM(block, REG_W1, 0);
+    host_arm64_branch_set_offset(fault, &block_write_data[block_pos]);
+    host_arm64_LDP_POSTIDX_X(block, REG_X2, REG_X3, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
+    host_arm64_RET(block, REG_X30);
+    return entry;
+}
+
+/*In - X0 = address, X1 (load) or X3 (store) = lookup entry, both kept,
+       W5 = cycles not yet taken off*/
+static void *
+build_cm_miss_routine(codeblock_t *block, int store)
+{
+    const int entry_reg = store ? REG_X3 : REG_X1;
+    void     *entry;
+
+    codegen_alloc(block, 80);
+    entry = &block_write_data[block_pos];
+    host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
+    host_arm64_STP_PREIDX_X(block, REG_X0, entry_reg, REG_XSP, -16);
+    host_arm64_ADDX_REG_LSL(block, REG_X0, entry_reg, REG_X0, 0);
+    host_arm64_MOV_REG(block, REG_W1, REG_X5, 0);
+    host_arm64_call(block, store ? (void *) cm_write_miss : (void *) cm_read_miss);
+    host_arm64_LDP_POSTIDX_X(block, REG_X0, entry_reg, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
+    host_arm64_RET(block, REG_X30);
+    return entry;
+}
+
 static void
 build_loadstore_routines(codeblock_t *block)
 {
@@ -813,6 +873,17 @@ build_loadstore_routines(codeblock_t *block)
     };
 
     codegen_late_routines_init(block, late);
+    cm_settings();
+    if (cpu_cache_miss) {
+        void *all[CM_ROUTINES];
+
+        memcpy(all, late, sizeof(late));
+        all[LATE_ROUTINES]      = codegen_mem_load_word_ea;
+        all[LATE_ROUTINES + 1]  = codegen_mem_load_long_ea;
+        codegen_cm_miss_rout[0] = build_cm_miss_routine(block, 0);
+        codegen_cm_miss_rout[1] = build_cm_miss_routine(block, 1);
+        codegen_cm_routines_init(block, all);
+    }
 }
 
 static void
@@ -2717,7 +2788,7 @@ link_short_routine(const void *dest)
         if (dest == routines[c])
             return 1;
     }
-    if (codegen_is_late_routine(dest))
+    if (codegen_is_late_routine(dest) || codegen_cm_is_short(dest))
         return 1;
     for (int c = 0; c < 12; c++) {
         if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
@@ -3163,6 +3234,8 @@ codegen_backend_prologue(codeblock_t *block)
 #    endif
         host_arm64_STR_IMM_W(block, REG_TEMP, REG_XSP, IREG_TOP_diff_stack_offset);
     }
+    if (cm_on)
+        codegen_cm_code_lines(block);
 }
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK

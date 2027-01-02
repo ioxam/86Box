@@ -3,6 +3,7 @@
 #    include <stdint.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
+#    include "cache_miss.h"
 #    include <86box/mem.h>
 #    include <86box/plat_unused.h>
 
@@ -434,6 +435,10 @@ codegen_CALL_FUNC_RESULT(codeblock_t *block, uop_t *uop)
 static int
 codegen_CALL_INSTRUCTION_FUNC(codeblock_t *block, uop_t *uop)
 {
+    if (cm_on) {
+        host_arm64_mov_imm(block, REG_TEMP, -uop->imm_data2);
+        host_arm64_STR_IMM_W(block, REG_TEMP, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state.cm_owed - (uintptr_t) &cpu_state));
+    }
     host_arm64_mov_imm(block, REG_ARG0, uop->imm_data);
     host_arm64_call(block, uop->p);
     codegen_exit_CBNZ(block, uop, REG_X0, codegen_exit_rout);
@@ -1766,6 +1771,104 @@ mem_inl_lookup(codeblock_t *block, int store, int size, int is_hi)
     return host_arm64_BEQ_(block);
 }
 
+/*The price of cache misses (cache_miss.h): the test of the line of an access
+  whose entry mem_inl_lookup() left, and where it goes when it is not there.
+  Uses X5 and X6*/
+typedef struct cm_cold_t {
+    uint32_t *branch;
+    void     *ret;
+    int       kind; /*0 load, 1 store, 2 code*/
+    int       arg;  /*cycles not yet taken off, or the line*/
+} cm_cold_t;
+
+static cm_cold_t cm_cold[MEM_COLD_MAX + CM_CODE_LINES];
+static int       nr_cm_cold;
+
+static void
+cm_cold_emit_one(codeblock_t *block, const cm_cold_t *cold)
+{
+    codegen_alloc(block, 4);
+    host_arm64_branch_set_offset(cold->branch, &block_write_data[block_pos]);
+    host_arm64_mov_imm(block, (cold->kind == 2) ? REG_W0 : REG_W5, cold->arg);
+    host_arm64_call(block, (cold->kind == 2) ? (void *) cm_code_miss : codegen_cm_miss_rout[cold->kind]);
+    host_arm64_jump(block, (uintptr_t) cold->ret);
+}
+
+static void
+cm_cold_add(codeblock_t *block, uint32_t *branch, int kind, int arg)
+{
+    uint32_t *skip;
+
+    if (nr_cm_cold < (MEM_COLD_MAX + CM_CODE_LINES)) {
+        cm_cold_t *cold = &cm_cold[nr_cm_cold++];
+
+        cold->branch = branch;
+        cold->kind   = kind;
+        cold->arg    = arg;
+        codegen_alloc(block, 4);
+        cold->ret = &block_write_data[block_pos];
+        return;
+    }
+    /*No room left in the list: in place, behind a branch over it*/
+    skip = host_arm64_B_(block);
+    codegen_alloc(block, 4);
+    host_arm64_branch_set_offset(branch, &block_write_data[block_pos]);
+    host_arm64_mov_imm(block, REG_W5, arg);
+    host_arm64_call(block, codegen_cm_miss_rout[kind]);
+    codegen_alloc(block, 4);
+    host_arm64_branch_set_offset(skip, &block_write_data[block_pos]);
+}
+
+static void
+cm_test_line(codeblock_t *block, const uop_t *uop, int store)
+{
+    const int entry_reg = store ? REG_X3 : REG_X1;
+
+    if (!cm_on)
+        return;
+    host_arm64_ADDX_REG_LSL(block, REG_X5, entry_reg, REG_X0, 0);
+    host_arm64_UBFX_X(block, REG_X5, REG_X5, 5, 59); /*LSR #5*/
+    host_arm64_LDR_IMM_X(block, REG_X6, REG_CPUSTATE, (int) ((uintptr_t) (store ? &cpu_state.cm_wr : &cpu_state.cm_rd) - (uintptr_t) &cpu_state));
+    host_arm64_LDRB_REG(block, REG_W5, REG_X6, REG_X5);
+    host_arm64_TST_IMM(block, REG_W5, (store && (cm_plant != 7)) ? CM_CHANGED : CM_DATA);
+    cm_cold_add(block, host_arm64_BEQ_(block), store, -uop->imm_data2);
+}
+
+/*As a block starts: all its code lines*/
+void
+codegen_cm_code_lines(codeblock_t *block)
+{
+    const int n    = cm_block_lines - ((cm_plant == 6) && (cm_block_lines > 1));
+    uintptr_t page = 0;
+
+    nr_cm_cold = 0;
+    for (int c = 0; c < n; c++) {
+        const uintptr_t p = (uintptr_t) &cm_line[cm_block_line[c]];
+
+        codegen_alloc(block, 20);
+        if (page != (p & ~(uintptr_t) 0xfff)) {
+            page = p & ~(uintptr_t) 0xfff;
+            if (host_arm64_ADRP_in_range(page))
+                host_arm64_ADRP(block, REG_X6, page);
+            else
+                host_arm64_MOVX_IMM(block, REG_X6, page);
+        }
+        host_arm64_LDRB_IMM_W(block, REG_W5, REG_X6, p & 0xfff);
+        host_arm64_TST_IMM(block, REG_W5, CM_CODE);
+        cm_cold_add(block, host_arm64_BEQ_(block), 2, cm_block_line[c]);
+        page = 0; /*the way back from a miss has not kept X6*/
+    }
+}
+
+static void
+cm_owed(codeblock_t *block, int add)
+{
+    if (!cm_on)
+        return;
+    host_arm64_mov_imm(block, REG_TEMP, -add);
+    host_arm64_STR_IMM_W(block, REG_TEMP, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state.cm_owed - (uintptr_t) &cpu_state));
+}
+
 /*A load's result moved where the fast path puts it, from where the routine
   (from_c = 0) or the C function (from_c = 1) leaves it*/
 static void
@@ -1863,7 +1966,10 @@ mem_cold_whole(codeblock_t *block, const mem_cold_t *cold, uint32_t *misaligned,
         host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
     if (low_page)
         host_arm64_branch_set_offset(low_page, &block_write_data[block_pos]);
-    host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
+    if (cm_on)
+        host_arm64_call(block, cold->late ? cold->late : cold->rout);
+    else
+        host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
 }
 
 /*The routine call (mem_cold_whole) and its abort exit, and a load's result
@@ -1871,6 +1977,7 @@ mem_cold_whole(codeblock_t *block, const mem_cold_t *cold, uint32_t *misaligned,
 static void
 mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
 {
+    cm_owed(block, cold->add);
     if (cold->store)
         mem_cold_store_data(block, cold);
     mem_cold_whole(block, cold, NULL, NULL);
@@ -1967,6 +2074,10 @@ mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int sto
     cold->store  = store;
     cold->reg    = reg;
     cold->imm    = imm;
+    if (cm_on) {
+        cold->late = codegen_cm_late_rout(rout, uop);
+        cold->rout = codegen_cm_rout(rout);
+    }
     if (cold != &local) {
         cold->ret = &block_write_data[block_pos];
         return;
@@ -1992,12 +2103,18 @@ codegen_mem_cold_emit(codeblock_t *block)
     for (int c = 0; c < nr_mem_cold; c++) {
         codegen_alloc(block, 4);
         host_arm64_branch_set_offset(mem_cold[c].branch, &block_write_data[block_pos]);
-        if (mem_cold[c].store)
+        if (cm_on) {
+            mem_cold_body(block, &mem_cold[c]);
+            host_arm64_jump(block, (uintptr_t) mem_cold[c].ret);
+        } else if (mem_cold[c].store)
             mem_cold_store(block, &mem_cold[c]);
         else
             mem_cold_load(block, &mem_cold[c]);
     }
     nr_mem_cold = 0;
+    for (int c = 0; c < nr_cm_cold; c++)
+        cm_cold_emit_one(block, &cm_cold[c]);
+    nr_cm_cold = 0;
 }
 
 static void
@@ -2005,6 +2122,7 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
 {
     uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
 
+    cm_test_line(block, uop, 0);
     switch (kind) {
         case MEM_INL_B:
         case MEM_INL_BH:
@@ -2037,6 +2155,7 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
     int       data_reg = src_reg;
 
     branch = mem_inl_lookup(block, 1, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
+    cm_test_line(block, uop, 1);
     if (src_reg < 0) {
         if (imm) {
             host_arm64_mov_imm(block, REG_W2, imm);
@@ -2101,10 +2220,11 @@ codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
     host_arm64_ADD_REG(block, REG_X0, seg_reg, addr_reg, 0);
     if (uop->is_a16)
         host_arm64_AND_IMM(block, REG_X0, REG_X0, 0xffff);
+    cm_owed(block, uop->imm_data2);
     if (REG_IS_W(dest_size))
-        host_arm64_call(block, codegen_mem_load_word_ea);
+        host_arm64_call(block, cm_on ? codegen_cm_rout(codegen_mem_load_word_ea) : codegen_mem_load_word_ea);
     else if (REG_IS_L(dest_size))
-        host_arm64_call(block, codegen_mem_load_long_ea);
+        host_arm64_call(block, cm_on ? codegen_cm_rout(codegen_mem_load_long_ea) : codegen_mem_load_long_ea);
     else
         fatal("MEM_LOAD_REG_EA - %02x\n", uop->dest_reg_a_real);
     codegen_exit_CBNZ(block, uop, REG_X1, codegen_exit_rout);

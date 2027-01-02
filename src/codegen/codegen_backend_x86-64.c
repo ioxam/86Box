@@ -5,6 +5,7 @@
 #    include <stdint.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
+#    include "cache_miss.h"
 #    include <86box/mem.h>
 #    include <86box/plat.h>
 
@@ -863,6 +864,8 @@ routine_start(codeblock_t *block, int size)
     return &block_write_data[block_pos];
 }
 
+static void cm_routines(codeblock_t *block, void *const late[LATE_ROUTINES]);
+
 static void
 build_loadstore_routines(codeblock_t *block)
 {
@@ -902,6 +905,9 @@ build_loadstore_routines(codeblock_t *block)
     };
 
     codegen_late_routines_init(block, late);
+    cm_settings();
+    if (cpu_cache_miss)
+        cm_routines(block, late);
 }
 
 /*The rest of codegen_round_rc_s(): XMM_TEMP rounded to single in the directed
@@ -1172,6 +1178,146 @@ rx_state(void *p)
     return (int32_t) ((uintptr_t) p - (uintptr_t) &cpu_state) - 128;
 }
 
+/*The price of cache misses (cache_miss.h), built only if it is set.
+  In, out - as routine (the address in ESI), which makes the access; after it
+  cm_after() counts it if it did not fault. cpu_state.cm_owed is set.*/
+void *
+codegen_build_cm_routine(codeblock_t *block, void *routine, int size, int is_float, int store)
+{
+    int32_t *fault;
+    void    *entry = routine_start(block, 0xc0);
+
+    /*RSP % 16 is 8 here: 0 after the five pushes' 40 bytes*/
+    rx_push(block, REG_RAX);
+    rx_push(block, REG_RDX);
+    rx_push(block, REG_RSI); /*address*/
+    rx_rm(block, 0, 0, 0x8b, REG_R8, REG_RBP, rx_state(&cpu_state._cycles));
+    rx_push(block, REG_R8);
+    rx_push(block, REG_RCX);
+    host_x86_CALL(block, routine);
+    rx_rr(block, 0, 0, 0x85, REG_RSI, REG_RSI);
+    fault = rx_jcc(block, RX_CC_NZ);
+    if (!store) {
+        if (is_float || (size == 8))
+            host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+        rx_rm(block, 0, 1, 0x89, REG_RCX, REG_RSP, 0);
+    }
+    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RSP, 8);
+    rx_rm(block, 0, 0, 0x8b, REG_RDI, REG_RSP, 16);
+    host_x86_MOV32_REG_IMM(block, REG_ESI, size);
+    host_x86_MOV32_REG_IMM(block, REG_EDX, store);
+    host_x86_CALL(block, (void *) cm_after);
+    if (!store) {
+        rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RSP, 0);
+        if (is_float || (size == 8))
+            host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
+    }
+    rx_rr(block, 0, 0, 0x31, REG_RSI, REG_RSI);
+    rx_patch(fault, rx_here());
+    rx_rm(block, 0, 1, 0x8d, REG_RSP, REG_RSP, 24);
+    rx_pop(block, REG_RDX);
+    rx_pop(block, REG_RAX);
+    host_x86_RET(block);
+    return entry;
+}
+
+/*In - RSI = lookup entry, RCX (load) or RDI (store) = address, all kept as
+       are RAX, RDX and XMM_TEMP; R9D = cycles not yet taken off*/
+static void *
+build_cm_miss_routine(codeblock_t *block, int store)
+{
+    const uint8_t add[3] = { 0x48, 0x01, 0xc0 | (REG_RSI << 3) | REG_RDI }; /*ADD RDI, RSI*/
+    void         *entry  = routine_start(block, 0x80);
+
+    rx_push(block, REG_RAX);
+    rx_push(block, REG_RDX);
+    rx_push(block, REG_RCX);
+    rx_push(block, REG_RSI);
+    rx_push(block, REG_RDI);
+    rx_rm(block, 0, 1, 0x8d, REG_RSP, REG_RSP, -16);
+    host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, 0, REG_XMM_TEMP);
+    if (!store)
+        rx_rr(block, 0, 0, 0x89, REG_RCX, REG_RDI); /*MOV EDI, ECX*/
+    rx_bytes(block, add, 3);
+    rx_rr(block, 0, 0, 0x89, REG_R9, REG_RSI);
+    host_x86_CALL(block, store ? (void *) cm_write_miss : (void *) cm_read_miss);
+    host_x86_MOVQ_XREG_BASE_OFFSET(block, REG_XMM_TEMP, REG_RSP, 0);
+    rx_rm(block, 0, 1, 0x8d, REG_RSP, REG_RSP, 16);
+    rx_pop(block, REG_RDI);
+    rx_pop(block, REG_RSI);
+    rx_pop(block, REG_RCX);
+    rx_pop(block, REG_RDX);
+    rx_pop(block, REG_RAX);
+    host_x86_RET(block);
+    return entry;
+}
+
+static void
+cm_routines(codeblock_t *block, void *const late[LATE_ROUTINES])
+{
+    void *all[CM_ROUTINES];
+
+    memcpy(all, late, LATE_ROUTINES * sizeof(void *));
+    all[LATE_ROUTINES]      = codegen_mem_load_word_ea;
+    all[LATE_ROUTINES + 1]  = codegen_mem_load_long_ea;
+    codegen_cm_miss_rout[0] = build_cm_miss_routine(block, 0);
+    codegen_cm_miss_rout[1] = build_cm_miss_routine(block, 1);
+    codegen_cm_routines_init(block, all);
+}
+
+/*The test of the line of an aligned access with the entry RSI, at the address
+  in RCX (load) or RDI (store). Returns the branch of a miss. Uses R8*/
+uint32_t *
+codegen_cm_test(codeblock_t *block, int store)
+{
+    uint8_t lea[4]  = { 0x4c, 0x8d, 0x04, ((store ? REG_RDI : REG_RCX) << 3) | REG_RSI }; /*LEA R8, [RSI + address]*/
+    uint8_t shr[4]  = { 0x49, 0xc1, 0xe8, 5 };                                            /*SHR R8, 5*/
+    uint8_t test[4] = { 0x41, 0xf6, 0x00, (store && (cm_plant != 7)) ? CM_CHANGED : CM_DATA }; /*TEST byte [R8], bit*/
+
+    rx_bytes(block, lea, 4);
+    rx_bytes(block, shr, 4);
+    rx_rm(block, 0, 1, 0x03, REG_R8, REG_RBP, rx_state(store ? &cpu_state.cm_wr : &cpu_state.cm_rd));
+    rx_bytes(block, test, 4);
+    return (uint32_t *) rx_jcc(block, RX_CC_Z);
+}
+
+/*The same for a code line, as a block starts*/
+uint32_t *
+codegen_cm_test_code(codeblock_t *block, uint32_t line)
+{
+    const intptr_t disp = (intptr_t) &cm_line[line] - ((intptr_t) &cpu_state + 128);
+    uint8_t        b[7] = { 0xf6, 0x85 }; /*TEST byte [RBP + disp], bit*/
+
+    if (disp == (int32_t) disp) {
+        int32_t d = (int32_t) disp;
+
+        memcpy(&b[2], &d, 4);
+        b[6] = CM_CODE;
+        rx_bytes(block, b, 7);
+    } else {
+        const uint8_t test[4] = { 0x41, 0xf6, 0x00, CM_CODE };
+
+        rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &cm_line[line]);
+        rx_bytes(block, test, 4);
+    }
+    return (uint32_t *) rx_jcc(block, RX_CC_Z);
+}
+
+/*Before a call that may count: the cycles not yet taken off*/
+void
+codegen_cm_owed(codeblock_t *block, int add)
+{
+    uint8_t b[10] = { 0xc7, 0x85 }; /*MOV dword [RBP + disp], imm*/
+    int32_t d     = rx_state(&cpu_state.cm_owed);
+    int32_t owed  = -add;
+
+    if (!cm_on)
+        return;
+    memcpy(&b[2], &d, 4);
+    memcpy(&b[6], &owed, 4);
+    rx_bytes(block, b, 10);
+}
+
 /*In - the address in ECX (loads) or EDI (stores), where a block has it by
        now, a store's data as for routine
   Out - as routine*/
@@ -1190,7 +1336,7 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size
         tracked = codegen_mem_store_word_tracked;
     else if (routine == codegen_mem_store_long)
         tracked = codegen_mem_store_long_tracked;
-    else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double))
+    else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double) && !codegen_cm_is_store(routine))
         addr_reg = REG_ECX;
 
     entry = routine_start(block, 0xa0);
@@ -3053,7 +3199,7 @@ link_short_routine(const void *dest)
         if (dest == routines[c])
             return 1;
     }
-    if (codegen_is_late_routine(dest))
+    if (codegen_is_late_routine(dest) || codegen_cm_is_short(dest))
         return 1;
     for (int c = 0; c < 12; c++) {
         if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
@@ -3341,6 +3487,8 @@ codegen_backend_prologue(codeblock_t *block)
     }
     if (block->flags & CODEBLOCK_NO_IMMEDIATES)
         host_x86_MOV64_REG_IMM(block, REG_R12, ((uintptr_t) ram) + 2147483648ULL);
+    if (cm_on)
+        codegen_cm_code_lines(block);
 }
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK

@@ -47,6 +47,7 @@
 #    undef IS_DYNAREC
 #endif
 
+#define CM_COUNT
 #include "386_common.h"
 #include "x86_interrupt.h"
 
@@ -128,9 +129,9 @@ fetch_ea_32_long(uint32_t rmdat)
     }
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         uint32_t addr = easeg + cpu_state.eaaddr;
-        if (readlookup2[addr >> 12] != (uintptr_t) -1)
+        if (!cm_on && (readlookup2[addr >> 12] != (uintptr_t) -1))
             eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        eal_w = fetch_ea_w(addr);
+        eal_w = cm_on ? NULL : fetch_ea_w(addr);
     }
 }
 
@@ -163,9 +164,9 @@ fetch_ea_16_long(uint32_t rmdat)
     }
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         uint32_t addr = easeg + cpu_state.eaaddr;
-        if (readlookup2[addr >> 12] != (uintptr_t) -1)
+        if (!cm_on && (readlookup2[addr >> 12] != (uintptr_t) -1))
             eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        eal_w = fetch_ea_w(addr);
+        eal_w = cm_on ? NULL : fetch_ea_w(addr);
     }
 }
 
@@ -594,6 +595,8 @@ exec386_dynarec_int_common(const int dbg)
 {
     cpu_block_end = 0;
     x86_was_reset = 0;
+    if (cm_on)
+        cm_interpreter();
 
     if (trap == 2) {
         /* Handle the T bit in the new TSS first. */
@@ -657,6 +660,8 @@ exec386_dynarec_int_common(const int dbg)
             cpu_state.pc++;
             if (dbg)
                 cpu_state.eflags &= ~(RF_FLAG);
+            if (cm_on)
+                cm_instruction(cs + cpu_state.oldpc);
             x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
         }
 
@@ -1026,6 +1031,9 @@ exec386_dynarec_dyn(const int dbg)
 #    endif
         codegen_record_faulted = 0;
         codegen_block_start_recompile(block);
+        cm_block_start();
+        if (cm_on)
+            cm_interpreter();
         codegen_in_recompile = 1;
 
         while (!cpu_block_end) {
@@ -1054,11 +1062,15 @@ exec386_dynarec_dyn(const int dbg)
 
                 cpu_state.pc++;
 
+                if (cm_on)
+                    cm_block_instruction(cs + cpu_state.oldpc, opcode, fetchdat);
                 codegen_generate_call(opcode, x86_opcodes[(opcode | cpu_state.op32) & 0x3ff], fetchdat, cpu_state.pc, cpu_state.pc - 1);
                 codegen_block_version_check_ins(cs + cpu_state.oldpc);
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
+                if (cm_on)
+                    cm_instruction(cs + cpu_state.oldpc);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
 
                 if (x86_was_reset)
@@ -1161,6 +1173,8 @@ exec386_dynarec_dyn(const int dbg)
 
         codegen_record_faulted = 0;
         codegen_block_init(phys_addr);
+        if (cm_on)
+            cm_interpreter();
 
         while (!cpu_block_end) {
             oldcs  = CS;
@@ -1196,6 +1210,8 @@ exec386_dynarec_dyn(const int dbg)
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
+                if (cm_on)
+                    cm_instruction(cs + cpu_state.oldpc);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
 
                 if (x86_was_reset)
@@ -1814,6 +1830,8 @@ exec386_common(int32_t cycs, const int dbg)
 
             ins_cycles = cycles;
             ins_tsc    = tsc;
+            if (cm_on)
+                cpu_state.tsc_end = tsc + cycles;
 
             oldcs  = CS;
             oldcpl = CPL;
@@ -1863,6 +1881,8 @@ exec386_common(int32_t cycs, const int dbg)
                 cpu_state.pc++;
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
+                if (cm_on)
+                    cm_instruction(cs + cpu_state.oldpc);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
                 if (x86_was_reset)
                     break;

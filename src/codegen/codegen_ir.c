@@ -2,6 +2,7 @@
 #include <string.h>
 #include <86box/86box.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include <86box/mem.h>
 #include <86box/plat_unused.h>
 
@@ -797,6 +798,81 @@ codegen_is_late_routine(const void *p)
 {
     for (int c = 0; c < LATE_ROUTINES * LATE_NR; c++) {
         if (late_routines[c / LATE_NR].late[c % LATE_NR] == p)
+            return 1;
+    }
+    return 0;
+}
+
+/*Where a compiled load (0) or store (1) whose line is not there goes*/
+void *codegen_cm_miss_rout[2];
+
+static struct {
+    void *routine;
+    void *counted;
+    void *late[LATE_NR];
+} cm_routines[CM_ROUTINES];
+
+void
+codegen_cm_routines_init(codeblock_t *block, void *const routines[CM_ROUTINES])
+{
+    static const uint8_t sizes[6] = { 1, 2, 4, 8, 4, 8 };
+
+    for (int c = 0; c < CM_ROUTINES; c++) {
+        const int ea = c >= LATE_ROUTINES;
+
+        cm_routines[c].routine = routines[c];
+        cm_routines[c].counted = codegen_build_cm_routine(block, routines[c], ea ? ((c & 1) ? 4 : 2) : sizes[c % 6], !ea && ((c % 6) > 2), !ea && (c > 5));
+    }
+    for (int c = 0; c < LATE_ROUTINES; c++) {
+        for (int k = 0; k < LATE_NR; k++)
+            cm_routines[c].late[k] = codegen_build_late_routine(block, cm_routines[c].counted, k, ((c % 6) == 1) ? 2 : 4);
+    }
+    cm_ready = 1;
+}
+
+static int
+cm_routine_nr(const void *routine)
+{
+    for (int c = 0; c < CM_ROUTINES; c++) {
+        if (cm_routines[c].routine == routine)
+            return c;
+    }
+    fatal("cm_routine_nr - unknown routine %p\n", routine);
+    return 0;
+}
+
+void *
+codegen_cm_rout(void *routine)
+{
+    return (cm_plant == 5) ? routine : cm_routines[cm_routine_nr(routine)].counted;
+}
+
+void *
+codegen_cm_late_rout(void *routine, const uop_t *uop)
+{
+    const int kind = (uop->src_reg_a.reg == IREG_DS_base) ? LATE_DS : ((uop->late_limits & LATE_LIMIT_TOP) ? LATE_SS_TOP : LATE_SS);
+
+    return uop->late_limits ? cm_routines[cm_routine_nr(routine)].late[kind] : NULL;
+}
+
+int
+codegen_cm_is_store(const void *p)
+{
+    for (int c = 6; c < LATE_ROUTINES; c++) {
+        if (cm_routines[c].counted == p)
+            return 1;
+    }
+    return 0;
+}
+
+int
+codegen_cm_is_short(const void *p)
+{
+    if ((p == (void *) cm_after) || (p == (void *) cm_read_miss) || (p == (void *) cm_write_miss) || (p == (void *) cm_code_miss)
+        || (p == codegen_cm_miss_rout[0]) || (p == codegen_cm_miss_rout[1]))
+        return 1;
+    for (int c = 0; c < CM_ROUTINES; c++) {
+        if (p && ((cm_routines[c].counted == p) || (cm_routines[c].late[0] == p) || (cm_routines[c].late[1] == p) || (cm_routines[c].late[2] == p)))
             return 1;
     }
     return 0;

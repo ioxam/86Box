@@ -3,6 +3,7 @@
 #    include <stdint.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
+#    include "cache_miss.h"
 #    include <86box/mem.h>
 #    include <86box/plat_unused.h>
 
@@ -482,6 +483,7 @@ codegen_CALL_FUNC_RESULT(codeblock_t *block, uop_t *uop)
 static int
 codegen_CALL_INSTRUCTION_FUNC(codeblock_t *block, uop_t *uop)
 {
+    codegen_cm_owed(block, uop->imm_data2);
 #    if _WIN64
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data);
 #    else
@@ -2003,6 +2005,61 @@ typedef struct mem_slow_t {
 static mem_slow_t mem_slow[MEM_SLOW_MAX];
 static int        nr_mem_slow;
 
+/*The price of cache misses (cache_miss.h): where an access goes whose line is
+  not there (kind 0 load, 1 store), and a block whose code line is not (2)*/
+typedef struct cm_slow_t {
+    uint32_t *branch;
+    void     *ret;
+    int       kind;
+    int       arg; /*cycles not yet taken off, or the line*/
+} cm_slow_t;
+
+static cm_slow_t cm_slow[MEM_SLOW_MAX + CM_CODE_LINES];
+static int       nr_cm_slow;
+
+static void
+cm_slow_call(codeblock_t *block, int kind, int arg)
+{
+    if (kind == 2) {
+        host_x86_MOV32_REG_IMM(block, REG_EDI, arg);
+        host_x86_CALL(block, (void *) cm_code_miss);
+    } else {
+        host_x86_MOV32_REG_IMM(block, REG_R9, arg);
+        host_x86_CALL(block, codegen_cm_miss_rout[kind]);
+    }
+}
+
+static void
+cm_slow_add(codeblock_t *block, uint32_t *branch, int kind, int arg)
+{
+    uint32_t *done_p;
+
+    if (nr_cm_slow < (MEM_SLOW_MAX + CM_CODE_LINES)) {
+        cm_slow_t *slow = &cm_slow[nr_cm_slow++];
+
+        slow->branch = branch;
+        slow->kind   = kind;
+        slow->arg    = arg;
+        slow->ret    = &block_write_data[block_pos];
+        return;
+    }
+    done_p = host_x86_JMP_long(block);
+    jump_here(branch);
+    cm_slow_call(block, kind, arg);
+    jump_here(done_p);
+}
+
+/*As a block starts: all its code lines*/
+void
+codegen_cm_code_lines(codeblock_t *block)
+{
+    const int n = cm_block_lines - ((cm_plant == 6) && (cm_block_lines > 1));
+
+    nr_cm_slow = 0;
+    for (int c = 0; c < n; c++)
+        cm_slow_add(block, codegen_cm_test_code(block, cm_block_line[c]), 2, cm_block_line[c]);
+}
+
 static void
 codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
 {
@@ -2015,6 +2072,7 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
         host_x86_MOVQ_XREG_XREG(block, slow->dest_reg, REG_XMM_TEMP);
         return;
     }
+    codegen_cm_owed(block, slow->add);
     /*An access with a limit test left to make calls the routine behind it.
       Otherwise a byte, word or long store goes straight to its routine's
       entry behind the writelookup2 test, which the block has just done*/
@@ -2068,6 +2126,10 @@ codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uin
     slow->dest_reg     = dest_reg;
     slow->store        = store;
     slow->add          = uop->imm_data2;
+    if (cm_on && (rout != codegen_round_rc_rout)) {
+        slow->late = codegen_cm_late_rout(rout, uop);
+        slow->rout = codegen_cm_rout(rout);
+    }
     if (slow != &inline_slow) {
         slow->ret = &block_write_data[block_pos];
         return;
@@ -2093,6 +2155,12 @@ codegen_mem_slow_emit(codeblock_t *block)
         codegen_mem_slow(block, &mem_slow[c]);
         host_x86_JMP(block, mem_slow[c].ret);
     }
+    for (int c = 0; c < nr_cm_slow; c++) {
+        jump_here(cm_slow[c].branch);
+        cm_slow_call(block, cm_slow[c].kind, cm_slow[c].arg);
+        host_x86_JMP(block, cm_slow[c].ret);
+    }
+    nr_cm_slow = 0;
     codegen_lazy_site = NULL;
     nr_mem_slow       = 0;
 }
@@ -2134,6 +2202,8 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
     }
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     miss_p = host_x86_JZ_long(block);
+    if (cm_on)
+        cm_slow_add(block, codegen_cm_test(block, 0), 0, -uop->imm_data2);
     switch (kind) {
         case MEM_B:
             host_x86_MOV8_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
@@ -2169,6 +2239,8 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
     }
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     miss_p = host_x86_JZ_long(block);
+    if (cm_on)
+        cm_slow_add(block, codegen_cm_test(block, 1), 1, -uop->imm_data2);
     switch (kind) {
         case MEM_B:
             host_x86_MOV8_BASE_INDEX_REG(block, REG_RSI, REG_RDI, REG_ECX);
@@ -2251,10 +2323,11 @@ codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+    codegen_cm_owed(block, uop->imm_data2);
     if (REG_IS_W(dest_size))
-        host_x86_CALL(block, codegen_mem_load_word_ea);
+        host_x86_CALL(block, cm_on ? codegen_cm_rout(codegen_mem_load_word_ea) : codegen_mem_load_word_ea);
     else if (REG_IS_L(dest_size))
-        host_x86_CALL(block, codegen_mem_load_long_ea);
+        host_x86_CALL(block, cm_on ? codegen_cm_rout(codegen_mem_load_long_ea) : codegen_mem_load_long_ea);
     else
         fatal("MEM_LOAD_REG_EA - %02x\n", uop->dest_reg_a_real);
     host_x86_TEST32_REG(block, REG_ESI, REG_ESI);

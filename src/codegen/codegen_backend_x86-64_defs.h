@@ -85,6 +85,10 @@ void *codegen_exit_dest(void *route, int add);
   block starts, emitted after its last exit*/
 void codegen_mem_slow_reset(void);
 void codegen_mem_slow_emit(codeblock_t *block);
+uint32_t *codegen_cm_test(codeblock_t *block, int store);
+uint32_t *codegen_cm_test_code(codeblock_t *block, uint32_t line);
+void      codegen_cm_owed(codeblock_t *block, int add);
+void      codegen_cm_code_lines(codeblock_t *block);
 /*REP MOVS/STOS routines, indexed by [STOS][log2 element size][32-bit addressing]*/
 extern void *codegen_rep_rout[2][3][2];
 /*Protected-mode loads of DS, ES, FS, GS and SS (seg_load_cache), in that order*/

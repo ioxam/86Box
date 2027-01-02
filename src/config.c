@@ -48,6 +48,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "cache_miss.h"
 #include <86box/device.h>
 #include <86box/ec1834.h>
 #include <86box/timer.h>
@@ -975,6 +976,7 @@ load_machine(void)
     mem_ecc_rate = ini_section_get_int(cat, "mem_ecc_rate", 0);
 
     cpu_use_dynarec = !!ini_section_get_int(cat, "cpu_use_dynarec", 0);
+    cpu_cache_miss  = !!ini_section_get_int(cat, "cpu_cache_miss", 0);
     fpu_softfloat = !!ini_section_get_int(cat, "fpu_softfloat", 0);
     if ((fpu_type != FPU_NONE) && machine_has_flags(machine, MACHINE_SOFTFLOAT_ONLY))
         fpu_softfloat = 1;
@@ -4577,6 +4579,10 @@ save_machine(void)
         ini_section_set_int(cat, "mem_ecc_rate", mem_ecc_rate);
 
     ini_section_set_int(cat, "cpu_use_dynarec", cpu_use_dynarec);
+    if (cpu_cache_miss == 0)
+        ini_section_delete_var(cat, "cpu_cache_miss");
+    else
+        ini_section_set_int(cat, "cpu_cache_miss", cpu_cache_miss);
 
     if (fpu_softfloat == 0)
         ini_section_delete_var(cat, "fpu_softfloat");
