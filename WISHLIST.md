@@ -22,7 +22,7 @@ S44 and S45 come from a report on Discord: HTML pages, Explorer and Windows Help
 |---|---|---|
 | A35 | Early PCI boards that cannot reroute interrupts (12 machines): PCI cards sharing an IRQ clear each other's request, so one card's interrupt can get lost. The BIOS of several of them puts two cards on one IRQ by itself | **fix written** (`fix/shared-pci-irq`), tested with two pairs of cards on all 12 boards; its last version is being reviewed. Windows 98 with two network cards shows no difference before and after, so nobody is known to feel the fault. What stays: on an IRQ that the BIOS leaves on edge, the second of two cards that ask at once can still be lost; by the data sheets a real board loses it too |
 | A25 | Voodoo 1 and 2: the "Dither subtraction" setting does nothing with the recompiler; 13% of the pixels in 35 recorded scenes differ from the interpreter for this reason | fixed locally, waiting for a comparison with real cards |
-| A16 | Check our speed work once `version/next` and master are merged | in work since 2 January: `version/next` gets master regularly, last on 1 January. The two places to look at first, S23 (#10459) and FNSTSW AX (#10285), are unchanged there. Speed not measured yet |
+| A16 | Check our speed work once `version/next` and master are merged | **low place (2 January): `version/next` does not matter to us now.** Nothing is measured or tested there. Look again only if it is merged into master |
 
 ## 3. HW vs 86Box
 
