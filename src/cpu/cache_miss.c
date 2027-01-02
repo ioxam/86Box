@@ -39,6 +39,7 @@ static uint32_t fills;
 static uint32_t l2[L2_LINES];
 static uint32_t page[2][64];
 static uint64_t used[2][64];
+static uint8_t  page_at[2][CM_LINES >> 7]; /* where a page is in page[], + 1 */
 static uint64_t ticks;
 static int64_t  bus;
 static int64_t  wdone;
@@ -52,6 +53,12 @@ static uint32_t at_line;
 enum { N_RMISS, N_WMISS, N_CMISS, N_RSLOW, N_WSLOW, N_CSLOW, N_DTLB, N_ITLB, N_L2MISS, N_CHANGED, N_ARMED, N_CREAD, N_CWRITE, N_DEVICE, N_WAIT, COUNTS };
 static const char *const count_name[COUNTS] = { "rmiss", "wmiss", "cmiss", "rslow", "wslow", "cslow", "dtlb", "itlb", "l2miss", "changed", "armed", "cread", "cwrite", "device", "wait" };
 static uint64_t          count[COUNTS];
+
+#define COUNT(what, n)          \
+    do {                        \
+        if (cm_log)             \
+            count[what] += (n); \
+    } while (0)
 
 static void
 arm(int on)
@@ -70,6 +77,19 @@ cm_settings(void)
     cm_log = !!getenv("BX_CM_LOG");
 }
 
+static inline void
+forget_pages(void)
+{
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 64; i++) {
+            if (page[k][i])
+                page_at[k][page[k][i] - 1] = 0;
+        }
+    }
+    memset(page, 0, sizeof(page));
+    memset(used, 0, sizeof(used));
+}
+
 void
 cm_setup(void)
 {
@@ -83,8 +103,7 @@ cm_setup(void)
     memset(tag, 0, sizeof(tag));
     memset(filled, 0, sizeof(filled));
     memset(l2, 0, sizeof(l2));
-    memset(page, 0, sizeof(page));
-    memset(used, 0, sizeof(used));
+    forget_pages();
     bus = wdone = INT64_MIN / 4;
     for (int c = 0; c < 5; c++)
         slot[c] = INT64_MIN / 4;
@@ -106,7 +125,7 @@ charge(int64_t from, int64_t to)
 {
     const int64_t w = (to - from) + half;
 
-    count[N_WAIT] += to - from;
+    COUNT(N_WAIT, to - from);
     cycles -= (int) (w >> 1);
     half = w & 1;
 }
@@ -131,22 +150,27 @@ where(int k, uint32_t l)
     return -1;
 }
 
-static int
+/* The page used longest ago goes. Only a page that is not there is looked for
+   in all entries */
+static inline int
 tlb(int k, uint32_t p)
 {
     const int n   = k ? 32 : 64;
-    int       old = 0;
+    int       old = page_at[k][p];
 
-    for (int i = 0; i < n; i++) {
-        if (page[k][i] == p + 1) {
-            used[k][i] = ++ticks;
-            return 0;
-        }
+    if (old) {
+        used[k][old - 1] = ++ticks;
+        return 0;
+    }
+    for (int i = 1; i < n; i++) {
         if (used[k][i] < used[k][old])
             old = i;
     }
-    page[k][old] = p + 1;
-    used[k][old] = ++ticks;
+    if (page[k][old])
+        page_at[k][page[k][old] - 1] = 0;
+    page_at[k][p] = old + 1;
+    page[k][old]  = p + 1;
+    used[k][old]  = ++ticks;
     return 1;
 }
 
@@ -165,8 +189,11 @@ second(uint32_t l, int bring)
 static inline void
 out(int k, uint32_t l)
 {
-    const int w = where(k, l);
+    int w;
 
+    if (!(cm_line[l] & (k ? CM_CODE : CM_DATA)))
+        return;
+    w = where(k, l);
     if (w >= 0) {
         tag[k][l & 127][w] = 0;
         cm_line[l] &= k ? ~CM_CODE : ~(CM_DATA | CM_CHANGED);
@@ -213,27 +240,27 @@ slow_read(uint32_t p, int64_t from)
 
     if (cr0 & (1 << 30))
         return;
-    count[N_RSLOW]++;
+    COUNT(N_RSLOW, 1);
     if ((cr0 >> 31) && tlb(0, p >> 12)) {
-        count[N_DTLB]++;
+        COUNT(N_DTLB, 1);
         now += 64;
     }
     if (cm_line[l] & CM_DATA) {
         charge(from, now);
         return;
     }
-    count[N_RMISS]++;
+    COUNT(N_RMISS, 1);
     until(&now, bus);
     mem = !second(l, 1);
     if (mem) {
-        count[N_L2MISS]++;
+        COUNT(N_L2MISS, 1);
         now += ((p >> 12) == last_page) ? 61 : 95;
         last_page = p >> 12;
     } else
         now += (cm_plant == 1) ? 24 : 33;
     bus = now;
     if (fetch_line(0, l)) {
-        count[N_CHANGED]++;
+        COUNT(N_CHANGED, 1);
         bus = now + (mem ? 100 : 70);
     }
     out(1, l);
@@ -249,22 +276,22 @@ slow_write(uint32_t p, int64_t from)
 
     if (cr0 & (1 << 30))
         return;
-    count[N_WSLOW]++;
+    COUNT(N_WSLOW, 1);
     if ((cr0 >> 31) && tlb(0, p >> 12)) {
-        count[N_DTLB]++;
+        COUNT(N_DTLB, 1);
         now += 64;
     }
     if (cm_line[l] & CM_DATA) {
         cm_line[l] |= CM_CHANGED;
         if (armed) {
-            count[N_ARMED]++;
+            COUNT(N_ARMED, 1);
             arm(0);
         }
         until(&now, wdone);
         charge(from, now);
         return;
     }
-    count[N_WMISS]++;
+    COUNT(N_WMISS, 1);
     arm(1);
     out(1, l);
     until(&now, slot[buf]);
@@ -286,15 +313,15 @@ slow_code(uint32_t l)
 
     if (cr0 & (1 << 30))
         return;
-    count[N_CSLOW]++;
+    COUNT(N_CSLOW, 1);
     if ((cr0 >> 31) && tlb(1, l >> 7)) {
-        count[N_ITLB]++;
+        COUNT(N_ITLB, 1);
         now += 64;
     }
-    count[N_CMISS]++;
+    COUNT(N_CMISS, 1);
     until(&now, bus);
     mem = !second(l, 1);
-    count[N_L2MISS] += mem;
+    COUNT(N_L2MISS, mem);
     out(0, l);
     fetch_line(1, l);
     now += mem ? 56 : 28;
@@ -357,7 +384,7 @@ one(uint32_t a, int write, int64_t from)
     uint32_t p;
 
     if (!place(a, write, 0, &p))
-        count[N_DEVICE]++;
+        COUNT(N_DEVICE, 1);
     else if (write) {
         if (armed || !(cm_line[p >> 5] & CM_CHANGED))
             slow_write(p, from);
@@ -370,7 +397,7 @@ cm_after(uint32_t a, int size, int write, int32_t before)
 {
     if (cpu_state.abrt)
         return;
-    count[write ? N_CWRITE : N_CREAD]++;
+    COUNT(write ? N_CWRITE : N_CREAD, 1);
     one(a, write, clock_at(before, cpu_state.cm_owed));
     if ((a >> 5) != ((a + size - 1) >> 5))
         one((size == 8) ? (a + 7) : ((a + size - 1) & ~3u), write, clock_at(cycles, cpu_state.cm_owed));
@@ -534,8 +561,7 @@ cm_rdtsc(void)
     memcpy(was, count, sizeof(was));
     if (getenv("BX_CM_COLD")) { /* as the program that reads traces does */
         memset(l2, 0, sizeof(l2));
-        memset(page, 0, sizeof(page));
-        memset(used, 0, sizeof(used));
+        forget_pages();
         last_page = at_line = ~0u;
     }
 }
